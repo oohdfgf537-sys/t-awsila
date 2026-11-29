@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="فيراري">
 <link rel="icon" href="./ferrari-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 
 <style>
 *{box-sizing:border-box}
@@ -34,19 +35,34 @@ input,select{font-family:inherit}
 .wallet b{color:var(--pink)}
 .locate-btn{position:absolute;z-index:550;left:15px;top:78px;width:47px;height:47px;border-radius:50%;background:white;color:var(--pink);font-size:23px;box-shadow:0 3px 15px #0002}
 
-/* نافذة البحث عن سائق فوق الخريطة */
-#driverSearchOverlay{display:none;position:absolute;z-index:700;top:34%;left:50%;transform:translate(-50%,-50%);width:min(290px,84vw);padding:18px 16px 15px;background:rgba(255,255,255,.97);border:1px solid #f6d5e4;border-radius:22px;box-shadow:0 8px 30px #29252a26;text-align:center;backdrop-filter:blur(8px)}
-#driverSearchOverlay.visible{display:block;animation:searchPop .28s ease-out}
-.search-car-ring{width:92px;height:92px;margin:0 auto 12px;border:4px solid #ffe0ed;border-top-color:var(--pink);border-right-color:var(--pink);border-radius:50%;display:grid;place-items:center;animation:searchSpin 1.35s linear infinite}
-.search-car{font-size:43px;line-height:1;animation:searchCounter 1.35s linear infinite}
-#driverSearchTitle{font-size:17px;font-weight:bold;color:var(--pink);margin:4px 0 7px}
-#driverSearchDetail{font-size:12px;color:#777;line-height:1.6;margin:0}
-#driverSearchClock{font-size:22px;font-weight:bold;letter-spacing:1px;color:#29252a;margin-top:9px;font-variant-numeric:tabular-nums}
-#driverSearchOverlay.accepted .search-car-ring{animation:none;border-color:#d7f4e3;background:#f1fff6}
-#driverSearchOverlay.accepted .search-car{animation:none}
+/* شاشة بحث FERRARI السينمائية */
+#driverSearchOverlay{display:none;position:absolute;z-index:1200;inset:0;width:100%;height:100%;padding:calc(28px + env(safe-area-inset-top)) 22px calc(26px + env(safe-area-inset-bottom));overflow-y:auto;background:radial-gradient(ellipse at 50% 47%,#3a080d 0%,#170609 43%,#050506 82%);color:#fff;text-align:center;align-items:center;justify-content:center;flex-direction:column;gap:0}
+#driverSearchOverlay.visible{display:flex;animation:searchFadeIn .35s ease-out}
+.search-brand{font-size:clamp(27px,7vw,42px);font-weight:900;font-style:italic;letter-spacing:2px;color:#fff;text-shadow:0 0 18px #ff202066;margin:0 0 8px}
+.search-brand span{display:block;font-size:11px;letter-spacing:1.6px;font-weight:500;color:#d8bfc1;margin-top:2px}
+#driverSearchTitle{font-size:clamp(22px,5.5vw,30px);font-weight:800;color:#fff;margin:12px 0 6px}
+#driverSearchDetail{font-size:14px;color:#d6c5c7;line-height:1.7;margin:0 0 8px}
+.search-hero{position:relative;width:min(88vw,440px);height:min(83vw,390px);max-height:42vh;min-height:235px;margin:4px auto 2px;display:grid;place-items:center}
+.search-orbit{position:absolute;width:88%;height:88%;border:3px solid transparent;border-top-color:#ff3038;border-right-color:#ff8b28;border-bottom-color:#a80c20;border-radius:50%;filter:drop-shadow(0 0 9px #ff283b);animation:searchSpin 3.2s linear infinite}
+.search-orbit:before{content:"";position:absolute;inset:9px;border:1px solid #ff4c3c99;border-left-color:#ffb13b;border-radius:50%;animation:searchCounter 2.2s linear infinite}
+.search-orbit:after{content:"";position:absolute;inset:-9px;border:1px solid #ff343455;border-radius:50%;box-shadow:0 0 24px #f20c2633}
+.search-car-wrap{position:relative;z-index:2;width:88%;filter:drop-shadow(0 13px 18px #ff172b55);animation:searchCarFloat 2.5s ease-in-out infinite}
+.search-car-wrap svg{display:block;width:100%;height:auto;overflow:visible}
+#driverSearchClock{font-size:clamp(42px,11vw,60px);font-weight:900;letter-spacing:2px;color:#fff;margin:3px 0 0;font-variant-numeric:tabular-nums;text-shadow:0 0 20px #ff283b88;direction:ltr}
+.search-clock-caption{font-size:13px;color:#d9c3c5;margin:0 0 18px}
+.search-footnote{font-size:12px;color:#bca9ac;margin:18px 0 0;line-height:1.7}
+#driverSearchContinue{display:none;margin-top:18px;border:1px solid #ff3445;border-radius:13px;padding:13px 24px;background:linear-gradient(110deg,#ff2838,#a90019);color:#fff;font-size:15px;font-weight:800;box-shadow:0 5px 22px #ff1c3555}
+#driverSearchOverlay.expired #driverSearchContinue{display:inline-block}
+#driverSearchCancel{margin-top:16px;border:1px solid #a95a62;border-radius:13px;padding:12px 26px;background:#ffffff0d;color:#ffe5e7;font-size:14px;font-weight:700}
+#driverSearchCancel:active{background:#7c1522}
+#driverSearchOverlay.expired .search-orbit,#driverSearchOverlay.expired .search-car-wrap{animation-play-state:paused}
+#driverSearchOverlay.accepted .search-orbit{border-color:#28d987;filter:drop-shadow(0 0 10px #28d987)}
+#driverSearchOverlay.accepted .search-car-wrap{animation:none}
 @keyframes searchSpin{to{transform:rotate(360deg)}}
 @keyframes searchCounter{to{transform:rotate(-360deg)}}
-@keyframes searchPop{from{opacity:0;transform:translate(-50%,-45%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes searchCarFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes searchFadeIn{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.search-orbit,.search-orbit:before,.search-car-wrap{animation:none!important}}
 
 .map-hint{position:absolute;z-index:450;top:76px;right:50%;transform:translateX(50%);background:#fff;border-radius:25px;padding:9px 14px;box-shadow:0 3px 15px #0002;font-size:12px;white-space:nowrap;color:#555}
 .sheet{position:absolute;bottom:0;right:0;left:0;z-index:600;background:white;border-radius:25px 25px 0 0;padding:10px 17px calc(15px + env(safe-area-inset-bottom));box-shadow:0 -5px 25px #0002;max-height:78%;overflow-y:auto}
@@ -64,22 +80,27 @@ input,select{font-family:inherit}
 .sheet-heading h2{font-size:20px;margin:0}.sheet-heading p{font-size:12px;color:var(--muted);margin:5px 0 0}
 .car-logo{font-size:34px}
 .route-box{background:#f8f8fa;border:1px solid #eee;border-radius:16px;padding:10px 12px}
-.location-line{display:flex;align-items:center;gap:10px;min-height:48px}
-.location-symbol{width:30px;height:30px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-size:16px}
+.location-line{display:flex;align-items:center;gap:12px;min-height:68px}
+.location-symbol{width:36px;height:36px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-size:19px}
 .pick-symbol{background:#e4f8ed;color:#149c55}.dest-symbol{background:#ffe4ef;color:var(--pink)}
-.location-input{flex:1;min-width:0;border:0!important;outline:none;background:transparent!important;padding:10px 3px!important;margin:0!important;font-size:14px!important}
+.location-input{flex:1;min-width:0;height:62px;border:0!important;outline:none;background:transparent!important;padding:14px 5px!important;margin:0!important;font-size:18px!important;font-weight:600}
 .location-input::placeholder{color:#999}
 .line-divider{height:1px;background:#e9e9ec;margin:0 0 0 40px}
 .location-actions{display:flex;gap:5px}
 .mini-action{width:34px;height:34px;border-radius:10px;background:white;color:var(--pink);font-size:17px;border:1px solid #f0e1e8}
-.search-results{position:relative;z-index:20;background:white}
-.search-result{display:block;width:100%;text-align:right;background:white;border-bottom:1px solid #eee;padding:12px 9px;font-size:13px;line-height:1.6;color:#333}
-.search-result:active{background:#fff0f6}.search-message{font-size:12px;color:#888;padding:9px}
+.map-pick-actions{display:grid;grid-template-columns:1fr;gap:10px;margin:11px 0 4px}
+.map-pick-btn{min-height:54px;border:1px solid #f0c8da;border-radius:14px;background:#fff7fa;color:#c91563;padding:10px 9px;font-size:14px;font-weight:800;line-height:1.5;display:flex;align-items:center;justify-content:center;gap:7px;box-shadow:0 2px 8px #ed167510}
+.map-pick-btn:active{background:#ffe7f1;transform:scale(.99)}
+.map-pick-btn .map-pick-icon{font-size:22px;line-height:1}
+#status.map-selection-active{background:#fff0f6;border:1px solid #f4c5d9;border-radius:12px;padding:10px;color:#b20f57;font-size:13px;font-weight:700}
+.search-results{position:relative;z-index:20;background:white;max-height:260px;overflow-y:auto;border-radius:0 0 13px 13px}
+.search-result{display:block;width:100%;min-height:60px;text-align:right;background:white;border-bottom:1px solid #eee;padding:15px 13px;font-size:16px;line-height:1.7;color:#29252a;font-weight:600}
+.search-result:active{background:#fff0f6}.search-message{font-size:15px;color:#777;padding:14px 12px;line-height:1.7}
 .section-title{font-size:14px;font-weight:bold;margin:15px 0 9px}
-.car-options{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
-.car-option{background:#fafafa;border:1.5px solid #eee;border-radius:14px;padding:9px 5px 10px;text-align:center;color:#444;min-width:0;overflow:hidden;transition:.18s}
+.car-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.car-option{background:#fafafa;border:1.5px solid #eee;border-radius:16px;padding:14px 7px 13px;text-align:center;color:#444;min-width:0;min-height:150px;overflow:hidden;transition:.18s}
 .car-option.selected{border-color:var(--pink);background:#fff1f7;box-shadow:0 2px 10px #ed16751c}
-.car-option .car-icon{width:100%;height:76px;display:block;margin:0 auto 7px;color:#29252a}
+.car-option .car-icon{width:100%;height:88px;display:block;margin:0 auto 8px;color:#29252a}.car-option .car-icon img{width:100%;height:100%;display:block;object-fit:contain;border-radius:9px}
 .car-option.selected .car-icon{color:var(--pink)}
 .car-icon svg{width:100%;height:100%;display:block;overflow:visible}
 .car-icon .body{fill:currentColor;opacity:.09}
@@ -87,7 +108,7 @@ input,select{font-family:inherit}
 .car-icon .detail{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .car-icon .wheel{fill:#fff;stroke:currentColor;stroke-width:2.5}
 .car-icon .hub{fill:currentColor}
-.car-option strong{font-size:12px;display:block}.car-option small{font-size:10px;color:#888;display:block;margin-top:4px}
+.car-option strong{font-size:15px;display:block}.car-option small{font-size:12px;color:#888;display:block;margin-top:5px}
 .estimate{display:none;background:#fff6fa;border:1px solid #f6dce8;border-radius:13px;padding:12px;margin-top:12px}
 .estimate-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;margin:5px 0}
 .estimate-price{font-size:21px;font-weight:bold;color:var(--pink)}
@@ -210,10 +231,42 @@ input,select{font-family:inherit}
  <div id="driverRideMapCard" aria-live="polite"></div>
  <div id="passengerDriverCard" aria-live="polite"></div>
  <div id="driverSearchOverlay" role="status" aria-live="polite">
-  <div class="search-car-ring"><div class="search-car">🚘</div></div>
-  <div id="driverSearchTitle">جاري البحث عن سائق...</div>
-  <p id="driverSearchDetail">نبحث عن سائق لقبول رحلتك</p>
-  <div id="driverSearchClock">00:00</div>
+  <div class="search-brand">FERRARI<span>RIDE SMARTER · LIVE BETTER</span></div>
+  <div id="driverSearchTitle">جاري البحث عن سائق</div>
+  <p id="driverSearchDetail">نبحث لك عن أقرب سائق متاح</p>
+  <div class="search-hero" aria-hidden="true">
+   <div class="search-orbit"></div>
+   <div class="search-car-wrap">
+    <svg viewBox="0 0 520 230" role="img" aria-label="سيارة رياضية حمراء">
+     <defs>
+      <linearGradient id="ferrariSearchBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7772"/><stop offset=".28" stop-color="#f51d27"/><stop offset=".72" stop-color="#c90016"/><stop offset="1" stop-color="#65000b"/></linearGradient>
+      <linearGradient id="ferrariSearchGlass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9eb4c4"/><stop offset=".35" stop-color="#17232e"/><stop offset="1" stop-color="#030609"/></linearGradient>
+      <linearGradient id="ferrariSearchWheel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#777"/><stop offset=".5" stop-color="#111"/><stop offset="1" stop-color="#444"/></linearGradient>
+     </defs>
+     <ellipse cx="260" cy="194" rx="210" ry="17" fill="#ff1b2c" opacity=".24"/>
+     <path d="M48 151 Q75 137 112 126 L164 83 Q188 62 232 59 L321 61 Q349 64 382 100 L441 121 Q470 128 482 151 L471 174 L55 174Z" fill="url(#ferrariSearchBody)" stroke="#ff7772" stroke-width="3"/>
+     <path d="M164 84 Q192 67 231 66 L314 68 Q341 70 367 104 L211 104Z" fill="url(#ferrariSearchGlass)" stroke="#ff9b96" stroke-width="3"/>
+     <path d="M218 68 L211 103 M315 69 L331 103" stroke="#8b9aa4" stroke-width="3" opacity=".7"/>
+     <path d="M31 151 Q69 136 111 132 L161 112 Q190 104 218 104 L367 104 Q402 108 438 126 L487 143 L500 158 Q485 174 456 178 L67 178 Q42 174 25 162Z" fill="url(#ferrariSearchBody)" stroke="#ff5b5e" stroke-width="3"/>
+     <path d="M26 157 Q77 143 120 145 L139 157 L119 166 L43 166Z" fill="#10151b" stroke="#ff9b86" stroke-width="2"/>
+     <path d="M393 126 Q434 129 475 146 L487 157 L454 159 L411 145Z" fill="#151a20" stroke="#ff8d83" stroke-width="2"/>
+     <path d="M54 145 L119 135 L139 143 L119 151 L52 154Z" fill="#f7f4e8" opacity=".95"/>
+     <path d="M422 132 L466 143 L477 151 L439 148Z" fill="#fff1d2" opacity=".9"/>
+     <path d="M178 111 Q249 116 353 111" fill="none" stroke="#ffaaa1" stroke-width="2" opacity=".7"/>
+     <path d="M151 126 Q260 143 389 125" fill="none" stroke="#8e000d" stroke-width="3" opacity=".7"/>
+     <circle cx="145" cy="171" r="35" fill="#090b0e" stroke="#9c9c9c" stroke-width="5"/><circle cx="145" cy="171" r="23" fill="url(#ferrariSearchWheel)" stroke="#ddd" stroke-width="3"/><circle cx="145" cy="171" r="7" fill="#d7b54a"/>
+     <circle cx="397" cy="171" r="35" fill="#090b0e" stroke="#9c9c9c" stroke-width="5"/><circle cx="397" cy="171" r="23" fill="url(#ferrariSearchWheel)" stroke="#ddd" stroke-width="3"/><circle cx="397" cy="171" r="7" fill="#d7b54a"/>
+     <path d="M135 151 L145 191 M125 171 L165 171 M387 151 L397 191 M377 171 L417 171" stroke="#bbb" stroke-width="3" opacity=".7"/>
+     <path d="M254 118 L278 118 L270 135 L247 135Z" fill="#f6d34d" stroke="#fff0a1" stroke-width="1"/>
+     <path d="M89 128 L157 88" stroke="#ffb3a9" stroke-width="3" opacity=".7"/>
+    </svg>
+   </div>
+  </div>
+  <div id="driverSearchClock">06:00</div>
+  <div class="search-clock-caption">الدقائق المتبقية للبحث</div>
+  <p class="search-footnote">سيتم إبلاغك فور قبول أحد السائقين</p>
+  <button id="driverSearchContinue" type="button" onclick="continueDriverSearch()">متابعة البحث</button>
+  <button id="driverSearchCancel" type="button" onclick="cancelPassengerSearchRide()">إلغاء الرحلة</button>
  </div>
  <div id="driverRideAlert" role="alert" aria-live="assertive">
   <h3>🔔 طلب رحلة جديد</h3>
@@ -243,45 +296,31 @@ input,select{font-family:inherit}
     <input id="pickupSearch" class="location-input" type="search" placeholder="موقع الانطلاق" autocomplete="off">
     <div class="location-actions">
      <button class="mini-action" title="موقعي الحالي" onclick="locateMe()">◎</button>
-     <button class="mini-action" title="اختيار من الخريطة" onclick="chooseOnMap('pickup')">⌖</button>
     </div>
    </div>
    <div class="line-divider"></div>
    <div class="location-line">
     <span class="location-symbol dest-symbol">●</span>
     <input id="destinationSearch" class="location-input" type="search" placeholder="إلى أين تريد الذهاب؟" autocomplete="off">
-    <div class="location-actions"><button class="mini-action" title="اختيار من الخريطة" onclick="chooseOnMap('destination')">⌖</button></div>
    </div>
+  </div>
+  <div class="map-pick-actions">
+    <button type="button" class="map-pick-btn" onclick="chooseOnMap('destination')"><span class="map-pick-icon">⌖</span> حدد وجهتك في الخريطة</button>
   </div>
   <div id="pickupResults" class="search-results"></div>
   <div id="destinationResults" class="search-results"></div>
   <div class="section-title">اختر نوع الرحلة</div>
   <div class="car-options">
    <button class="car-option selected" id="carStandard" onclick="selectCar('standard')">
-    <span class="car-icon" aria-hidden="true"><svg viewBox="0 0 180 90" xmlns="http://www.w3.org/2000/svg">
-     <path class="body" d="M12 59 22 47 48 42 65 24Q70 17 82 17h34q12 0 20 13l13 15 17 7 4 12-5 7H15l-4-7z"/>
-     <path class="line" d="M12 59 22 47 48 42 65 24Q70 17 82 17h34q12 0 20 13l13 15 17 7 4 12-5 7H15l-4-7z"/>
-     <path class="detail" d="m54 41 17-20h43q12 1 23 20zM92 21v20M48 46h91M17 57h14m119-10 11 4"/>
-     <circle class="wheel" cx="46" cy="68" r="11"/><circle class="hub" cx="46" cy="68" r="3.5"/><circle class="wheel" cx="142" cy="68" r="11"/><circle class="hub" cx="142" cy="68" r="3.5"/>
-    </svg></span>
+    <span class="car-icon"><img src="./assets/cars/ferrari-eco.jpg" alt="سيارة اقتصادية حمراء من الأمام" loading="lazy"></span>
     <strong>اقتصادية</strong><small>السعر الأساسي</small>
    </button>
    <button class="car-option" id="carComfort" onclick="selectCar('comfort')">
-    <span class="car-icon" aria-hidden="true"><svg viewBox="0 0 180 90" xmlns="http://www.w3.org/2000/svg">
-     <path class="body" d="m10 59 9-12 27-5 17-19q7-8 20-8h38q14 0 23 14l12 15 16 7 3 13-5 7H14z"/>
-     <path class="line" d="m10 59 9-12 27-5 17-19q7-8 20-8h38q14 0 23 14l12 15 16 7 3 13-5 7H14z"/>
-     <path class="detail" d="m51 41 18-21h43q13 1 25 21zM91 20v21m28-20 17 20M20 50l25-5m104-1 13 5M68 47h48"/>
-     <circle class="wheel" cx="44" cy="68" r="11"/><circle class="hub" cx="44" cy="68" r="3.5"/><circle class="wheel" cx="145" cy="68" r="11"/><circle class="hub" cx="145" cy="68" r="3.5"/>
-    </svg></span>
+    <span class="car-icon"><img src="./assets/cars/ferrari-comfort.jpg" alt="سيارة سيدان مريحة فضية من الأمام" loading="lazy"></span>
     <strong>مريحة</strong><small>زيادة 25%</small>
    </button>
    <button class="car-option" id="carFamily" onclick="selectCar('family')">
-    <span class="car-icon" aria-hidden="true"><svg viewBox="0 0 180 90" xmlns="http://www.w3.org/2000/svg">
-     <path class="body" d="m12 57 8-15 22-5 12-20q4-7 14-7h54q12 0 18 12l9 16 17 7 5 15-5 10H15z"/>
-     <path class="line" d="m12 57 8-15 22-5 12-20q4-7 14-7h54q12 0 18 12l9 16 17 7 5 15-5 10H15z"/>
-     <path class="detail" d="m50 36 11-20q2-4 9-4h19v24zm43-24h27q8 0 13 10l8 14H93zM90 12v24M44 42h105M18 55h13m122-9 12 4"/>
-     <circle class="wheel" cx="45" cy="67" r="11"/><circle class="hub" cx="45" cy="67" r="3.5"/><circle class="wheel" cx="145" cy="67" r="11"/><circle class="hub" cx="145" cy="67" r="3.5"/>
-    </svg></span>
+    <span class="car-icon"><img src="./assets/cars/ferrari-family.jpg" alt="سيارة عائلية SUV فضية من الأمام" loading="lazy"></span>
     <strong>عائلية</strong><small>زيادة 50%</small>
    </button>
   </div>
@@ -355,6 +394,8 @@ input,select{font-family:inherit}
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/dist/leaflet-maplibre-gl.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -374,7 +415,7 @@ let startMarker=null,endMarker=null,ridesListener=null,driverListener=null,activ
 let searchResults={pickup:[],destination:[]},selectedCar='standard';
 let estimatedDistance=null,estimatedPrice=null,mapSelectionMode=null;
 let searchTimers={pickup:null,destination:null};
-let searchStartedAt=null,searchTimerInterval=null;
+let searchStartedAt=null,searchTimerInterval=null,passengerSearchingRideRef=null;
 let driverLocationWatchId=null,driverTrackingRideId=null,passengerLocationWatchId=null,passengerTrackingRideId=null,driverLiveMarker=null,driverLiveRoute=null,passengerLiveMarker=null,customerLiveMarker=null,passengerLiveRoute=null,driverSelfMarker=null,driverCurrentPoint=null,passengerCurrentPoint=null,driverRouteFetchAt=0;
 let customerRidePickup=null,lastEtaFetchAt=0,lastEtaPoint=null,pendingRideIds=new Set(),pendingFirstSnapshot=true;
 let customerCurrentRideId=null,passengerArrivalNotifiedRideId=null;
@@ -452,7 +493,13 @@ function initMap(){
  if(map){setTimeout(()=>map.invalidateSize(),250);return;}
  if(typeof L==='undefined'){message('status','تعذر تحميل مكتبة الخريطة. تحقق من الإنترنت.');return;}
  map=L.map('map').setView([32.8872,13.1913],13);
- L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19,subdomains:['a','b','c']}).addTo(map);
+ if(typeof maplibregl!=='undefined' && typeof L.maplibreGL==='function'){
+  L.maplibreGL({style:'https://tiles.openfreemap.org/styles/positron'}).addTo(map);
+ }else{
+  console.warn('FERRARI: MapLibre unavailable; using OpenStreetMap fallback.');
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19,subdomains:['a','b','c']}).addTo(map);
+  message('status','تعذر تحميل نمط الخريطة الجديد؛ تم تشغيل الخريطة الاحتياطية.');
+ }
  L.control.zoom({position:'bottomright'}).addTo(map);map.on('click',selectPoint);
  setTimeout(()=>map.invalidateSize(),300);
 }
@@ -475,8 +522,8 @@ function setupSearch(){
   const input=el(type==='pickup'?'pickupSearch':'destinationSearch');
   input.addEventListener('input',()=>{
    clearTimeout(searchTimers[type]);const query=input.value.trim();
-   if(query.length<3){resultsBox(type).innerHTML='';return;}
-   searchTimers[type]=setTimeout(()=>searchLocation(type),650);
+   if(query.length<2){resultsBox(type).innerHTML='';return;}
+   searchTimers[type]=setTimeout(()=>searchLocation(type),450);
   });
   input.addEventListener('keydown',e=>{
    if(e.key==='Enter'){e.preventDefault();clearTimeout(searchTimers[type]);searchLocation(type);}
@@ -489,14 +536,15 @@ async function searchLocation(type){
  if(!query)return;
  box.innerHTML='<div class="search-message">جارٍ البحث عن الأماكن...</div>';
  try{
-  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=ly&accept-language=ar&q='+encodeURIComponent(query);
+  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&namedetails=1&limit=8&countrycodes=ly&accept-language=ar&q='+encodeURIComponent(query);
   const response=await fetch(url,{headers:{'Accept':'application/json','Accept-Language':'ar'}});
   if(!response.ok)throw new Error('تعذر الاتصال بخدمة البحث');
   const data=await response.json();searchResults[type]=data;box.innerHTML='';
   if(!data.length){box.innerHTML='<div class="search-message">لم نعثر على مكان. جرّب اسماً آخر.</div>';return;}
   data.forEach((place,index)=>{
    const button=document.createElement('button');button.type='button';button.className='search-result';
-   button.textContent='📍 '+place.display_name;
+   const placeName=place.namedetails?.['name:ar']||place.namedetails?.name||place.name||place.display_name;
+   button.textContent='📍 '+placeName+(place.display_name&&place.display_name!==placeName?' — '+place.display_name:'');
    button.addEventListener('click',()=>chooseSearchResult(type,index));box.appendChild(button);
   });
  }catch(error){box.innerHTML='<div class="search-message">حدث خطأ أثناء البحث: '+escapeHtml(error.message)+'</div>'}
@@ -513,12 +561,24 @@ function chooseSearchResult(type,index){
 function setPoint(type,point,name){
  if(type==='pickup'){
   start=point;if(startMarker)map.removeLayer(startMarker);
-  startMarker=L.marker(point).addTo(map).bindPopup('نقطة الانطلاق').openPopup();
-  window.pickupName=name||'موقع الانطلاق';message('status','تم تحديد الانطلاق. اختر الوجهة.');
+  startMarker=L.marker(point,{draggable:true}).addTo(map).bindPopup('نقطة الانطلاق — اسحب العلامة لتغيير المكان').openPopup();
+  startMarker.on('dragend',()=>{
+   start=startMarker.getLatLng();window.pickupName='موقع الانطلاق على الخريطة';
+   el('pickupSearch').value=window.pickupName;
+   if(start&&end)calculateEstimate();
+   else message('status','تم تغيير نقطة الانطلاق.');
+  });
+  window.pickupName=name||'موقع الانطلاق';message('status','تم تحديد الانطلاق. اختر الوجهة، ويمكنك سحب العلامة لتغيير المكان.');
  }else{
   end=point;if(endMarker)map.removeLayer(endMarker);
-  endMarker=L.marker(point).addTo(map).bindPopup('الوجهة').openPopup();
-  window.destinationName=name||'الوجهة';message('status','تم تحديد الوجهة. جارٍ حساب السعر...');
+  endMarker=L.marker(point,{draggable:true}).addTo(map).bindPopup('الوجهة — اسحب العلامة لتغيير المكان').openPopup();
+  endMarker.on('dragend',()=>{
+   end=endMarker.getLatLng();window.destinationName='الوجهة على الخريطة';
+   el('destinationSearch').value=window.destinationName;
+   if(start&&end)calculateEstimate();
+   else message('status','تم تغيير الوجهة.');
+  });
+  window.destinationName=name||'الوجهة';message('status','تم تحديد الوجهة. جارٍ حساب السعر... ويمكنك سحب العلامة لتغيير المكان.');
  }
 }
 function chooseOnMap(type){
@@ -789,19 +849,65 @@ function showDriverSearch(title,detail,accepted=false){
  }
  if(app)app.classList.remove('ride-accepted');
  box.classList.add('visible');box.classList.remove('accepted');
- el('driverSearchTitle').textContent=title;
- el('driverSearchDetail').textContent=detail||'';
+ if(!box.classList.contains('expired')){
+  el('driverSearchTitle').textContent=title||'جاري البحث عن سائق';
+  el('driverSearchDetail').textContent=detail||'نبحث لك عن أقرب سائق متاح';
+ }
 }
 function hideDriverSearch(){
- const box=el('driverSearchOverlay');if(box)box.classList.remove('visible','accepted');
+ const box=el('driverSearchOverlay');if(box)box.classList.remove('visible','accepted','expired');
  if(searchTimerInterval){clearInterval(searchTimerInterval);searchTimerInterval=null;}
  searchStartedAt=null;
 }
 function startDriverSearchTimer(){
  if(searchTimerInterval)clearInterval(searchTimerInterval);
+ const box=el('driverSearchOverlay');
+ if(box)box.classList.remove('expired');
  searchStartedAt=Date.now();
- const tick=()=>{if(!searchStartedAt)return;const seconds=Math.floor((Date.now()-searchStartedAt)/1000);const mm=String(Math.floor(seconds/60)).padStart(2,'0');const ss=String(seconds%60).padStart(2,'0');el('driverSearchClock').textContent=mm+':'+ss;};
+ const tick=()=>{
+  if(!searchStartedAt)return;
+  const remaining=Math.max(0,360-Math.floor((Date.now()-searchStartedAt)/1000));
+  const mm=String(Math.floor(remaining/60)).padStart(2,'0');
+  const ss=String(remaining%60).padStart(2,'0');
+  const clock=el('driverSearchClock');if(clock)clock.textContent=mm+':'+ss;
+  if(remaining===0){
+   clearInterval(searchTimerInterval);searchTimerInterval=null;
+   if(box)box.classList.add('expired');
+   const title=el('driverSearchTitle'),detail=el('driverSearchDetail');
+   if(title)title.textContent='لم نعثر على سائق حتى الآن';
+   if(detail)detail.textContent='انتهت مهلة البحث الأولى. يمكنك متابعة البحث دون إلغاء طلبك.';
+  }
+ };
  tick();searchTimerInterval=setInterval(tick,1000);
+}
+async function cancelPassengerSearchRide(){
+ if(!user||!passengerSearchingRideRef)return;
+ if(!confirm('هل تريد إلغاء طلب الرحلة؟'))return;
+ const button=el('driverSearchCancel');
+ try{
+  if(button){button.disabled=true;button.textContent='جارٍ الإلغاء...';}
+  const snap=await passengerSearchingRideRef.get();
+  if(!snap.exists||snap.data().customerId!==user.uid||snap.data().status!=='pending'){
+   alert('لم يعد الطلب في حالة البحث. تحقق من حالة الرحلة.');
+   return;
+  }
+  await passengerSearchingRideRef.update({status:'cancelled',cancelledBy:user.uid});
+  if(currentRideListener){currentRideListener();currentRideListener=null;}
+  passengerSearchingRideRef=null;
+  hideDriverSearch();
+  el('rideSearchStatus').textContent='تم إلغاء طلب الرحلة.';
+  const hint=el('mapHint');if(hint)hint.textContent='تم إلغاء الرحلة';
+ }catch(e){
+  alert('تعذر إلغاء الرحلة: '+(e.code||e.message));
+ }finally{
+  if(button){button.disabled=false;button.textContent='إلغاء الرحلة';}
+ }
+}
+function continueDriverSearch(){
+ const title=el('driverSearchTitle'),detail=el('driverSearchDetail');
+ if(title)title.textContent='مستمرون في البحث عن سائق';
+ if(detail)detail.textContent='ما زلنا نبحث عن سائق متاح لرحلتك';
+ startDriverSearchTimer();
 }
 
 let completionShownRideIds=new Set();
@@ -867,6 +973,7 @@ async function requestRide(){
    distance:estimatedDistance,price:estimatedPrice,status:'pending',
    createdAt:firebase.firestore.FieldValue.serverTimestamp()
   });
+  passengerSearchingRideRef=rideRef;
   el('rideSearchStatus').textContent='🔎 جاري البحث عن سائق لقبول رحلتك...';
   showDriverSearch('جاري البحث عن سائق...','نبحث عن سائق قريب لقبول رحلتك');
   startDriverSearchTimer();
