@@ -267,6 +267,7 @@ input,select{font-family:inherit}
   <p class="search-footnote">سيتم إبلاغك فور قبول أحد السائقين</p>
   <button id="driverSearchContinue" type="button" onclick="continueDriverSearch()">متابعة البحث</button>
   <button id="driverSearchCancel" type="button" onclick="cancelPassengerSearchRide()">إلغاء الرحلة</button>
+  <p id="driverSearchCancelMessage" role="alert" aria-live="assertive" style="display:none;color:#ffd7a0;font-size:13px;max-width:320px;margin:10px auto 0"></p>
  </div>
  <div id="driverRideAlert" role="alert" aria-live="assertive">
   <h3>🔔 طلب رحلة جديد</h3>
@@ -881,24 +882,31 @@ function startDriverSearchTimer(){
  tick();searchTimerInterval=setInterval(tick,1000);
 }
 async function cancelPassengerSearchRide(){
- if(!user||!passengerSearchingRideRef)return;
- if(!confirm('هل تريد إلغاء طلب الرحلة؟'))return;
  const button=el('driverSearchCancel');
+ const status=el('driverSearchCancelMessage');
+ const showCancelMessage=(text)=>{
+  if(status){status.textContent=text;status.style.display='block';}
+ };
+ if(status){status.textContent='';status.style.display='none';}
+ if(!user){showCancelMessage('انتهت جلسة الدخول. سجّل الدخول مجدداً ثم حاول الإلغاء.');return;}
+ if(!passengerSearchingRideRef){showCancelMessage('لم يتم العثور على طلب الرحلة المرتبط بهذه الشاشة. أغلق شاشة البحث وأعد فتح الرحلة من رحلاتي.');return;}
+ if(!confirm('هل تريد إلغاء طلب الرحلة؟'))return;
  try{
   if(button){button.disabled=true;button.textContent='جارٍ الإلغاء...';}
   const snap=await passengerSearchingRideRef.get();
-  if(!snap.exists||snap.data().customerId!==user.uid||snap.data().status!=='pending'){
-   alert('لم يعد الطلب في حالة البحث. تحقق من حالة الرحلة.');
-   return;
-  }
+  if(!snap.exists){showCancelMessage('طلب الرحلة غير موجود أو تم حذفه.');return;}
+  const ride=snap.data()||{};
+  if(ride.customerId!==user.uid){showCancelMessage('لا يمكن إلغاء هذه الرحلة من هذا الحساب.');return;}
+  if(ride.status!=='pending'){showCancelMessage('لا يمكن الإلغاء لأن حالة الرحلة الحالية: '+String(ride.status||'غير معروفة')+'.');return;}
   await passengerSearchingRideRef.update({status:'cancelled',cancelledBy:user.uid});
   if(currentRideListener){currentRideListener();currentRideListener=null;}
   passengerSearchingRideRef=null;
   hideDriverSearch();
-  el('rideSearchStatus').textContent='تم إلغاء طلب الرحلة.';
+  const rideStatus=el('rideSearchStatus');if(rideStatus)rideStatus.textContent='تم إلغاء طلب الرحلة.';
   const hint=el('mapHint');if(hint)hint.textContent='تم إلغاء الرحلة';
  }catch(e){
-  alert('تعذر إلغاء الرحلة: '+(e.code||e.message));
+  console.error('Cancel passenger ride error:',e);
+  showCancelMessage('تعذر الإلغاء: '+(e.code||e.message||'حدث خطأ غير معروف'));
  }finally{
   if(button){button.disabled=false;button.textContent='إلغاء الرحلة';}
  }
