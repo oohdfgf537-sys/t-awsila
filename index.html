@@ -50,11 +50,11 @@ input,select{font-family:inherit}
 .search-car-wrap svg{display:block;width:100%;height:auto;overflow:visible}
 #driverSearchClock{font-size:clamp(42px,11vw,60px);font-weight:900;letter-spacing:2px;color:#fff;margin:3px 0 0;font-variant-numeric:tabular-nums;text-shadow:0 0 20px #ff283b88;direction:ltr}
 .search-clock-caption{font-size:13px;color:#d9c3c5;margin:0 0 18px}
-.search-searching{width:min(88vw,390px);border:1px solid #74333a;border-radius:18px;background:linear-gradient(120deg,#16090cdd,#271014dd);padding:14px 16px;color:#fff;font-size:15px;box-shadow:0 0 24px #f20c261c}
-.search-searching .pin{color:#ff2638;font-size:22px;margin-left:9px}
 .search-footnote{font-size:12px;color:#bca9ac;margin:18px 0 0;line-height:1.7}
 #driverSearchContinue{display:none;margin-top:18px;border:1px solid #ff3445;border-radius:13px;padding:13px 24px;background:linear-gradient(110deg,#ff2838,#a90019);color:#fff;font-size:15px;font-weight:800;box-shadow:0 5px 22px #ff1c3555}
 #driverSearchOverlay.expired #driverSearchContinue{display:inline-block}
+#driverSearchCancel{margin-top:16px;border:1px solid #a95a62;border-radius:13px;padding:12px 26px;background:#ffffff0d;color:#ffe5e7;font-size:14px;font-weight:700}
+#driverSearchCancel:active{background:#7c1522}
 #driverSearchOverlay.expired .search-orbit,#driverSearchOverlay.expired .search-car-wrap{animation-play-state:paused}
 #driverSearchOverlay.accepted .search-orbit{border-color:#28d987;filter:drop-shadow(0 0 10px #28d987)}
 #driverSearchOverlay.accepted .search-car-wrap{animation:none}
@@ -259,9 +259,9 @@ input,select{font-family:inherit}
   </div>
   <div id="driverSearchClock">06:00</div>
   <div class="search-clock-caption">الدقائق المتبقية للبحث</div>
-  <div class="search-searching"><span class="pin">●</span>نبحث عن سائق في منطقتك</div>
   <p class="search-footnote">سيتم إبلاغك فور قبول أحد السائقين</p>
   <button id="driverSearchContinue" type="button" onclick="continueDriverSearch()">متابعة البحث</button>
+  <button id="driverSearchCancel" type="button" onclick="cancelPassengerSearchRide()">إلغاء الرحلة</button>
  </div>
  <div id="driverRideAlert" role="alert" aria-live="assertive">
   <h3>🔔 طلب رحلة جديد</h3>
@@ -424,7 +424,7 @@ let startMarker=null,endMarker=null,ridesListener=null,driverListener=null,activ
 let searchResults={pickup:[],destination:[]},selectedCar='standard';
 let estimatedDistance=null,estimatedPrice=null,mapSelectionMode=null;
 let searchTimers={pickup:null,destination:null};
-let searchStartedAt=null,searchTimerInterval=null;
+let searchStartedAt=null,searchTimerInterval=null,passengerSearchingRideRef=null;
 let driverLocationWatchId=null,driverTrackingRideId=null,passengerLocationWatchId=null,passengerTrackingRideId=null,driverLiveMarker=null,driverLiveRoute=null,passengerLiveMarker=null,customerLiveMarker=null,passengerLiveRoute=null,driverSelfMarker=null,driverCurrentPoint=null,passengerCurrentPoint=null,driverRouteFetchAt=0;
 let customerRidePickup=null,lastEtaFetchAt=0,lastEtaPoint=null,pendingRideIds=new Set(),pendingFirstSnapshot=true;
 let customerCurrentRideId=null,passengerArrivalNotifiedRideId=null;
@@ -876,6 +876,29 @@ function startDriverSearchTimer(){
  };
  tick();searchTimerInterval=setInterval(tick,1000);
 }
+async function cancelPassengerSearchRide(){
+ if(!user||!passengerSearchingRideRef)return;
+ if(!confirm('هل تريد إلغاء طلب الرحلة؟'))return;
+ const button=el('driverSearchCancel');
+ try{
+  if(button){button.disabled=true;button.textContent='جارٍ الإلغاء...';}
+  const snap=await passengerSearchingRideRef.get();
+  if(!snap.exists||snap.data().customerId!==user.uid||snap.data().status!=='pending'){
+   alert('لم يعد الطلب في حالة البحث. تحقق من حالة الرحلة.');
+   return;
+  }
+  await passengerSearchingRideRef.update({status:'cancelled',cancelledBy:user.uid});
+  if(currentRideListener){currentRideListener();currentRideListener=null;}
+  passengerSearchingRideRef=null;
+  hideDriverSearch();
+  el('rideSearchStatus').textContent='تم إلغاء طلب الرحلة.';
+  const hint=el('mapHint');if(hint)hint.textContent='تم إلغاء الرحلة';
+ }catch(e){
+  alert('تعذر إلغاء الرحلة: '+(e.code||e.message));
+ }finally{
+  if(button){button.disabled=false;button.textContent='إلغاء الرحلة';}
+ }
+}
 function continueDriverSearch(){
  const title=el('driverSearchTitle'),detail=el('driverSearchDetail');
  if(title)title.textContent='مستمرون في البحث عن سائق';
@@ -946,6 +969,7 @@ async function requestRide(){
    distance:estimatedDistance,price:estimatedPrice,status:'pending',
    createdAt:firebase.firestore.FieldValue.serverTimestamp()
   });
+  passengerSearchingRideRef=rideRef;
   el('rideSearchStatus').textContent='🔎 جاري البحث عن سائق لقبول رحلتك...';
   showDriverSearch('جاري البحث عن سائق...','نبحث عن سائق قريب لقبول رحلتك');
   startDriverSearchTimer();
