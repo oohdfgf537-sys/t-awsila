@@ -80,22 +80,22 @@ input,select{font-family:inherit}
 .sheet-heading h2{font-size:20px;margin:0}.sheet-heading p{font-size:12px;color:var(--muted);margin:5px 0 0}
 .car-logo{font-size:34px}
 .route-box{background:#f8f8fa;border:1px solid #eee;border-radius:16px;padding:10px 12px}
-.location-line{display:flex;align-items:center;gap:10px;min-height:48px}
-.location-symbol{width:30px;height:30px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-size:16px}
+.location-line{display:flex;align-items:center;gap:12px;min-height:68px}
+.location-symbol{width:36px;height:36px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-size:19px}
 .pick-symbol{background:#e4f8ed;color:#149c55}.dest-symbol{background:#ffe4ef;color:var(--pink)}
-.location-input{flex:1;min-width:0;border:0!important;outline:none;background:transparent!important;padding:10px 3px!important;margin:0!important;font-size:14px!important}
+.location-input{flex:1;min-width:0;height:62px;border:0!important;outline:none;background:transparent!important;padding:14px 5px!important;margin:0!important;font-size:18px!important;font-weight:600}
 .location-input::placeholder{color:#999}
 .line-divider{height:1px;background:#e9e9ec;margin:0 0 0 40px}
 .location-actions{display:flex;gap:5px}
 .mini-action{width:34px;height:34px;border-radius:10px;background:white;color:var(--pink);font-size:17px;border:1px solid #f0e1e8}
-.search-results{position:relative;z-index:20;background:white}
-.search-result{display:block;width:100%;text-align:right;background:white;border-bottom:1px solid #eee;padding:12px 9px;font-size:13px;line-height:1.6;color:#333}
-.search-result:active{background:#fff0f6}.search-message{font-size:12px;color:#888;padding:9px}
+.search-results{position:relative;z-index:20;background:white;max-height:260px;overflow-y:auto;border-radius:0 0 13px 13px}
+.search-result{display:block;width:100%;min-height:60px;text-align:right;background:white;border-bottom:1px solid #eee;padding:15px 13px;font-size:16px;line-height:1.7;color:#29252a;font-weight:600}
+.search-result:active{background:#fff0f6}.search-message{font-size:15px;color:#777;padding:14px 12px;line-height:1.7}
 .section-title{font-size:14px;font-weight:bold;margin:15px 0 9px}
-.car-options{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
-.car-option{background:#fafafa;border:1.5px solid #eee;border-radius:14px;padding:9px 5px 10px;text-align:center;color:#444;min-width:0;overflow:hidden;transition:.18s}
+.car-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.car-option{background:#fafafa;border:1.5px solid #eee;border-radius:16px;padding:14px 7px 13px;text-align:center;color:#444;min-width:0;min-height:150px;overflow:hidden;transition:.18s}
 .car-option.selected{border-color:var(--pink);background:#fff1f7;box-shadow:0 2px 10px #ed16751c}
-.car-option .car-icon{width:100%;height:76px;display:block;margin:0 auto 7px;color:#29252a}
+.car-option .car-icon{width:100%;height:88px;display:block;margin:0 auto 8px;color:#29252a}
 .car-option.selected .car-icon{color:var(--pink)}
 .car-icon svg{width:100%;height:100%;display:block;overflow:visible}
 .car-icon .body{fill:currentColor;opacity:.09}
@@ -103,7 +103,7 @@ input,select{font-family:inherit}
 .car-icon .detail{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .car-icon .wheel{fill:#fff;stroke:currentColor;stroke-width:2.5}
 .car-icon .hub{fill:currentColor}
-.car-option strong{font-size:12px;display:block}.car-option small{font-size:10px;color:#888;display:block;margin-top:4px}
+.car-option strong{font-size:15px;display:block}.car-option small{font-size:12px;color:#888;display:block;margin-top:5px}
 .estimate{display:none;background:#fff6fa;border:1px solid #f6dce8;border-radius:13px;padding:12px;margin-top:12px}
 .estimate-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;margin:5px 0}
 .estimate-price{font-size:21px;font-weight:bold;color:var(--pink)}
@@ -531,8 +531,8 @@ function setupSearch(){
   const input=el(type==='pickup'?'pickupSearch':'destinationSearch');
   input.addEventListener('input',()=>{
    clearTimeout(searchTimers[type]);const query=input.value.trim();
-   if(query.length<3){resultsBox(type).innerHTML='';return;}
-   searchTimers[type]=setTimeout(()=>searchLocation(type),650);
+   if(query.length<2){resultsBox(type).innerHTML='';return;}
+   searchTimers[type]=setTimeout(()=>searchLocation(type),450);
   });
   input.addEventListener('keydown',e=>{
    if(e.key==='Enter'){e.preventDefault();clearTimeout(searchTimers[type]);searchLocation(type);}
@@ -545,14 +545,15 @@ async function searchLocation(type){
  if(!query)return;
  box.innerHTML='<div class="search-message">جارٍ البحث عن الأماكن...</div>';
  try{
-  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=ly&accept-language=ar&q='+encodeURIComponent(query);
+  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&namedetails=1&limit=8&countrycodes=ly&accept-language=ar&q='+encodeURIComponent(query);
   const response=await fetch(url,{headers:{'Accept':'application/json','Accept-Language':'ar'}});
   if(!response.ok)throw new Error('تعذر الاتصال بخدمة البحث');
   const data=await response.json();searchResults[type]=data;box.innerHTML='';
   if(!data.length){box.innerHTML='<div class="search-message">لم نعثر على مكان. جرّب اسماً آخر.</div>';return;}
   data.forEach((place,index)=>{
    const button=document.createElement('button');button.type='button';button.className='search-result';
-   button.textContent='📍 '+place.display_name;
+   const placeName=place.namedetails?.['name:ar']||place.namedetails?.name||place.name||place.display_name;
+   button.textContent='📍 '+placeName+(place.display_name&&place.display_name!==placeName?' — '+place.display_name:'');
    button.addEventListener('click',()=>chooseSearchResult(type,index));box.appendChild(button);
   });
  }catch(error){box.innerHTML='<div class="search-message">حدث خطأ أثناء البحث: '+escapeHtml(error.message)+'</div>'}
