@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="فيراري">
 <link rel="icon" href="./ferrari-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 
 <style>
 *{box-sizing:border-box}
@@ -355,6 +356,8 @@ input,select{font-family:inherit}
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/dist/leaflet-maplibre-gl.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -452,7 +455,13 @@ function initMap(){
  if(map){setTimeout(()=>map.invalidateSize(),250);return;}
  if(typeof L==='undefined'){message('status','تعذر تحميل مكتبة الخريطة. تحقق من الإنترنت.');return;}
  map=L.map('map').setView([32.8872,13.1913],13);
- L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19,subdomains:['a','b','c']}).addTo(map);
+ if(typeof maplibregl!=='undefined' && typeof L.maplibreGL==='function'){
+  L.maplibreGL({style:'https://tiles.openfreemap.org/styles/positron'}).addTo(map);
+ }else{
+  console.warn('FERRARI: MapLibre unavailable; using OpenStreetMap fallback.');
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19,subdomains:['a','b','c']}).addTo(map);
+  message('status','تعذر تحميل نمط الخريطة الجديد؛ تم تشغيل الخريطة الاحتياطية.');
+ }
  L.control.zoom({position:'bottomright'}).addTo(map);map.on('click',selectPoint);
  setTimeout(()=>map.invalidateSize(),300);
 }
