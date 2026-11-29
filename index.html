@@ -589,12 +589,24 @@ function chooseSearchResult(type,index){
 function setPoint(type,point,name){
  if(type==='pickup'){
   start=point;if(startMarker)map.removeLayer(startMarker);
-  startMarker=L.marker(point).addTo(map).bindPopup('نقطة الانطلاق').openPopup();
-  window.pickupName=name||'موقع الانطلاق';message('status','تم تحديد الانطلاق. اختر الوجهة.');
+  startMarker=L.marker(point,{draggable:true}).addTo(map).bindPopup('نقطة الانطلاق — اسحب العلامة لتغيير المكان').openPopup();
+  startMarker.on('dragend',()=>{
+   start=startMarker.getLatLng();window.pickupName='موقع الانطلاق على الخريطة';
+   el('pickupSearch').value=window.pickupName;
+   if(start&&end)calculateEstimate();
+   else message('status','تم تغيير نقطة الانطلاق.');
+  });
+  window.pickupName=name||'موقع الانطلاق';message('status','تم تحديد الانطلاق. اختر الوجهة، ويمكنك سحب العلامة لتغيير المكان.');
  }else{
   end=point;if(endMarker)map.removeLayer(endMarker);
-  endMarker=L.marker(point).addTo(map).bindPopup('الوجهة').openPopup();
-  window.destinationName=name||'الوجهة';message('status','تم تحديد الوجهة. جارٍ حساب السعر...');
+  endMarker=L.marker(point,{draggable:true}).addTo(map).bindPopup('الوجهة — اسحب العلامة لتغيير المكان').openPopup();
+  endMarker.on('dragend',()=>{
+   end=endMarker.getLatLng();window.destinationName='الوجهة على الخريطة';
+   el('destinationSearch').value=window.destinationName;
+   if(start&&end)calculateEstimate();
+   else message('status','تم تغيير الوجهة.');
+  });
+  window.destinationName=name||'الوجهة';message('status','تم تحديد الوجهة. جارٍ حساب السعر... ويمكنك سحب العلامة لتغيير المكان.');
  }
 }
 function chooseOnMap(type){
