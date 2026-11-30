@@ -94,7 +94,7 @@ input,select{font-family:inherit}
 .map-pick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:11px 0 4px}
 .route-selector-toggle{width:44px;height:28px;display:flex;align-items:center;justify-content:center;margin:-2px auto 8px;border:1px solid #f0c8da;border-radius:0 0 14px 14px;background:#fff0f6;color:#c91563;font-size:19px;font-weight:900;box-shadow:0 2px 8px #ed167510}
 .route-selector-toggle:active{background:#ffe0ed}
-#customerSheet.route-selector-collapsed .route-box,#customerSheet.route-selector-collapsed .map-pick-actions,#customerSheet.route-selector-collapsed #pickupResults,#customerSheet.route-selector-collapsed #destinationResults{display:none!important}
+#customerSheet.route-selector-collapsed .destination-line,#customerSheet.route-selector-collapsed .map-pick-actions,#customerSheet.route-selector-collapsed #destinationResults{display:none!important}
 #customerSheet.route-selector-collapsed .route-selector-toggle{margin-bottom:4px}
 #customerSheet.route-selector-collapsed .sheet-heading{margin-bottom:5px}
 .map-pick-btn{min-height:54px;border:1px solid #f0c8da;border-radius:14px;background:#fff7fa;color:#c91563;padding:10px 9px;font-size:14px;font-weight:800;line-height:1.5;display:flex;align-items:center;justify-content:center;gap:7px;box-shadow:0 2px 8px #ed167510}
@@ -301,22 +301,21 @@ input,select{font-family:inherit}
   <div class="handle"></div>
   <div class="sheet-heading"><div><h2>إلى أين نذهب؟</h2><p>اختر موقع الانطلاق والوجهة</p></div><div class="car-logo">🚘</div></div>
   <div class="route-box">
-   <div class="location-line">
+   <div class="location-line pickup-line">
     <span class="location-symbol pick-symbol">●</span>
-    <input id="pickupSearch" class="location-input" type="search" placeholder="موقع الانطلاق" autocomplete="off">
+    <input id="pickupSearch" class="location-input" type="text" placeholder="جارٍ تحديد موقعك..." autocomplete="off" readonly>
     <div class="location-actions">
-     <button class="mini-action" title="موقعي الحالي" onclick="locateMe()">◎</button>
+     <button class="mini-action" title="تحديث موقعي الحالي" onclick="locateMe()">◎</button>
     </div>
    </div>
    <div class="line-divider"></div>
-   <div class="location-line">
+   <div class="location-line destination-line">
     <span class="location-symbol dest-symbol">●</span>
     <input id="destinationSearch" class="location-input" type="search" placeholder="إلى أين تريد الذهاب؟" autocomplete="off">
    </div>
   </div>
   <div class="map-pick-actions">
-    <button type="button" class="map-pick-btn" onclick="chooseOnMap('pickup')"><span class="map-pick-icon">⌖</span> حدد الانطلاق</button>
-     <button type="button" class="map-pick-btn" onclick="chooseOnMap('destination')"><span class="map-pick-icon">⌖</span> حدد الوجهة</button>
+    <button type="button" class="map-pick-btn" onclick="chooseOnMap('destination')"><span class="map-pick-icon">⌖</span> حدد الوجهة على الخريطة</button>
   </div>
   <div id="pickupResults" class="search-results"></div>
   <div id="destinationResults" class="search-results"></div>
@@ -530,6 +529,7 @@ function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':
 
 function openApp(){
  el('intro').style.display='none';el('app').style.display='block';initMap();
+ if(!profile||profile.role==='customer')setTimeout(()=>locateMe(true),450);
  if(user)setTimeout(restoreCustomerActiveRide,700);
 }
 async function restoreCustomerActiveRide(){
@@ -696,8 +696,8 @@ function chooseOnMap(type){
 }
 function selectPoint(e){
  if(!mapSelectionMode){
-  if(!start)mapSelectionMode='pickup';else if(!end)mapSelectionMode='destination';
-  else{message('status','اختر أولاً زر تحديد الانطلاق أو الوجهة.');return;}
+  if(!end)mapSelectionMode='destination';
+  else{message('status','اختر زر تحديد الوجهة أولاً إذا أردت تغييرها.');return;}
  }
  const type=mapSelectionMode;mapSelectionMode=null;
  setPoint(type,e.latlng,type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة');
@@ -800,16 +800,26 @@ async function resetPassword(){
 }
 
 /* تحديد الموقع الحالي */
-function locateMe(){
- if(!navigator.geolocation){alert('المتصفح لا يدعم تحديد الموقع');return}
- message('status','جارٍ تحديد موقعك...');
+function locateMe(auto=false){
+ if(auto&&(start||window.ferrariAutoPickupRequested))return;
+ if(auto)window.ferrariAutoPickupRequested=true;
+ if(!navigator.geolocation){
+  if(auto)window.ferrariAutoPickupRequested=false;
+  message('status','المتصفح لا يدعم تحديد الموقع.');
+  return;
+ }
+ message('status','جارٍ تحديد موقعك تلقائياً...');
  navigator.geolocation.getCurrentPosition(pos=>{
+  if(auto&&start)return;
   const ll=L.latLng(pos.coords.latitude,pos.coords.longitude);
   if(userMarker)map.removeLayer(userMarker);
   userMarker=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#ed1675',fillOpacity:1}).addTo(map).bindPopup('موقعك الحالي');
   map.setView(ll,16);setPoint('pickup',ll,'موقعي الحالي');el('pickupSearch').value='موقعي الحالي';
   if(start&&end)calculateEstimate();
- },()=>{message('status','تعذر تحديد الموقع. اسمح للمتصفح بالوصول إلى موقعك.')},{enableHighAccuracy:true,timeout:15000});
+ },()=>{
+  if(auto)window.ferrariAutoPickupRequested=false;
+  message('status','تعذر تحديد موقعك تلقائياً. اسمح للمتصفح بالوصول إلى الموقع ثم اضغط ◎ للمحاولة مجدداً.');
+ },{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
 }
 
 /* حفظ الأماكن */
