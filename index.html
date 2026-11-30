@@ -68,6 +68,11 @@ input,select{font-family:inherit}
 .sheet{position:absolute;bottom:0;right:0;left:0;z-index:600;background:white;border-radius:25px 25px 0 0;padding:10px 17px calc(15px + env(safe-area-inset-bottom));box-shadow:0 -5px 25px #0002;max-height:78%;overflow-y:auto}
 /* وضع مستقل للسائق: إخفاء واجهة حجز الراكب وخانات البحث والسيارات */
 #app.driver-mode #customerSheet{display:none!important}
+#driverAvailabilityToggle{display:none;position:absolute;z-index:700;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px}
+#app.driver-mode #driverAvailabilityToggle{display:flex}
+#driverAvailabilityToggle .availability-light{width:13px;height:13px;border-radius:50%;background:#9aa1a9;box-shadow:0 0 0 4px #9aa1a922}
+#driverAvailabilityToggle.is-active{background:#eafff0;border-color:#18b957;color:#087c35;box-shadow:0 5px 22px #18b95733}
+#driverAvailabilityToggle.is-active .availability-light{background:#18c65a;box-shadow:0 0 0 5px #18c65a2b,0 0 14px #18c65a}
 #app.driver-mode #driverSearchOverlay{display:none!important}
 #app.driver-mode #mapHint{display:none!important}
 #app.driver-mode #liveRouteInfo{top:78px}
@@ -236,6 +241,7 @@ input,select{font-family:inherit}
  <button class="locate-btn" onclick="locateMe()">◎</button>
  <div class="map-hint" id="mapHint">حرّك الخريطة أو ابحث عن موقعك</div>
  <div id="liveRouteInfo" aria-live="polite"></div>
+ <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false"><span class="availability-light"></span><span id="driverAvailabilityText">إيقاف استقبال الرحلات</span></button>
  <div id="driverRideMapCard" aria-live="polite"></div>
  <div id="passengerDriverCard" aria-live="polite"></div>
  <div id="driverSearchOverlay" role="status" aria-live="polite">
@@ -289,7 +295,7 @@ input,select{font-family:inherit}
   <p id="accountInfo">مرحباً بك</p>
   <button class="menuitem" type="button" onclick="enableFerrariNotifications()">🔔 تفعيل إشعارات فيراري</button>
   <button class="menuitem" onclick="showMyRides()">🚘 رحلاتي</button>
-  <button class="menuitem" onclick="showDriverPanel()">🚖 لوحة السائق</button>
+  <button class="menuitem" onclick="showDriverPanel()">🚖 وضع السائق</button>
   <button class="menuitem" id="adminMenuButton" style="display:none" onclick="showAdminPanel()">🛡️ لوحة الإدارة</button>
   <button class="menuitem" onclick="showDriverApplication()">📝 التسجيل كسائق</button>
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
@@ -1213,6 +1219,7 @@ function bindFerrariAudioUnlock(){
 }
 bindFerrariAudioUnlock();
 function notifyDriverNewRide(rideId,r){
+ if(!driverAccepting)return;
  activeDriverAlertRideId=rideId;
  el('driverRideAlertDetails').innerHTML='<p><b>من:</b> '+escapeHtml(r.pickupName||r.pickup||'غير محدد')+'</p><p><b>إلى:</b> '+escapeHtml(r.destinationName||r.destination||'غير محدد')+'</p><p><b>السعر:</b> '+Number(r.price||0).toFixed(2)+' د.ل</p>';
  el('driverRideAlert').classList.add('visible');
@@ -1358,21 +1365,45 @@ async function calculateDriverEta(driverPoint,pickupPoint){
  }
 }
 
-/* لوحة السائق */
+/* وضع السائق وزر استقبال الرحلات */
+let driverAccepting=false;
+function updateDriverAvailabilityButton(){
+ const button=el('driverAvailabilityToggle'),label=el('driverAvailabilityText');
+ if(!button||!label)return;
+ button.classList.toggle('is-active',driverAccepting);
+ button.setAttribute('aria-pressed',String(driverAccepting));
+ label.textContent=driverAccepting?'نشط — يستقبل الرحلات':'متوقف — لا يستقبل رحلات';
+}
+async function toggleDriverAvailability(){
+ if(!user||!profile||profile.role!=='driver'||profile.approved!==true)return;
+ const next=!driverAccepting;
+ try{
+  await db.collection('users').doc(user.uid).set({driverAccepting:next},{merge:true});
+  driverAccepting=next;profile.driverAccepting=next;updateDriverAvailabilityButton();
+  if(next){
+   unlockDriverAudio();
+   if('Notification' in window&&Notification.permission==='default')try{await Notification.requestPermission()}catch(e){}
+   message('driverStatus','أنت الآن نشط وتستقبل طلبات الرحلات.');
+  }else{
+   dismissDriverAlert();
+   message('driverStatus','تم إيقاف استقبال الرحلات. لن تصلك طلبات جديدة.');
+  }
+  if(driverListener)loadPendingRides();
+ }catch(e){alert('تعذر تغيير حالة استقبال الرحلات: '+(e.code||'')+' — '+e.message)}
+}
+/* فتح وضع السائق على الخريطة بدلاً من لوحة كبيرة */
 function showDriverPanel(){
  toggleMenu(false);closePanels();
  if(!user){showLogin('login');return}
  if(!profile||profile.role!=='driver'||profile.approved!==true){alert('هذا الحساب ليس حساب سائق معتمداً بعد.');return}
- el('app').classList.add('driver-mode');
- el('driverPanel').style.display='block';
- el('driverPanel').style.background='rgba(255,255,255,.93)';
+ el('driverPanel').style.display='none';
+ el('driverName').value=profile.driverName||localStorage.getItem('ferrariDriverName')||'';
+ el('vehicleType').value=profile.vehicleType||localStorage.getItem('ferrariVehicleType')||'';
+ el('driverPhone').value=profile.driverPhone||localStorage.getItem('ferrariDriverPhone')||'';
+ selectedDriverPhoto=profile.driverPhotoURL||localStorage.getItem('ferrariDriverPhoto')||'';
+ driverAccepting=profile.driverAccepting===true;updateDriverAvailabilityButton();
  unlockDriverAudio();
- if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().catch(()=>{});
- el('driverName').value=localStorage.getItem('ferrariDriverName')||'';
- el('vehicleType').value=localStorage.getItem('ferrariVehicleType')||profile.vehicleType||'';
- el('driverPhone').value=localStorage.getItem('ferrariDriverPhone')||profile.driverPhone||'';
- selectedDriverPhoto=localStorage.getItem('ferrariDriverPhoto')||profile.driverPhotoURL||'';if(selectedDriverPhoto){el('driverPhotoPreview').src=selectedDriverPhoto;el('driverPhotoPreview').style.display='block';}
- message('driverStatus','مرحباً بك في لوحة السائق المعتمد.');loadPendingRides();loadActiveRides();
+ showLiveMap();loadPendingRides();loadActiveRides();
 }
 let selectedDriverPhoto='';
 function previewDriverPhoto(event){
@@ -1474,6 +1505,7 @@ function loadPendingRides(){
  pendingFirstSnapshot=true;pendingRideIds=new Set();
  driverListener=db.collection('rides').where('status','==','pending').onSnapshot(snapshot=>{
   box.innerHTML='';
+  if(!driverAccepting){box.innerHTML='<p>أوقف استقبال الرحلات حالياً. فعّل الزر أسفل الخريطة لتصلك الطلبات.</p>';pendingFirstSnapshot=false;pendingRideIds=new Set();dismissDriverAlert();return}
   if(snapshot.empty){box.innerHTML='<p>لا توجد رحلات متاحة حالياً.</p>';pendingFirstSnapshot=false;return}
   snapshot.forEach(doc=>{
    const r=doc.data(),card=document.createElement('div');card.className='card';
@@ -1631,6 +1663,7 @@ async function completeRide(rideId){
 
 async function acceptRide(rideId){
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true){alert('حساب السائق غير معتمد');return}
+ if(!driverAccepting){alert('فعّل استقبال الرحلات أولاً.');return}
  const name=el('driverName').value.trim()||localStorage.getItem('ferrariDriverName')||'سائق فيراري';
  const vehicle=el('vehicleType').value.trim()||localStorage.getItem('ferrariVehicleType')||'سيارة';
  try{
@@ -1639,6 +1672,8 @@ async function acceptRide(rideId){
   await db.collection('rides').doc(rideId).update({
    status:'accepted',driverId:user.uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo
   });
+  driverAccepting=false;profile.driverAccepting=false;updateDriverAvailabilityButton();
+  try{await db.collection('users').doc(user.uid).set({driverAccepting:false},{merge:true})}catch(stateError){console.warn('تعذر إيقاف استقبال الطلبات بعد القبول:',stateError)}
   startDriverLocationSharing(rideId);
   dismissDriverAlert();
   showLiveMap();
