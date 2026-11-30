@@ -510,6 +510,63 @@ function openApp(){
  el('intro').style.display='none';el('app').style.display='block';initMap();
  // تحديد نقطة الانطلاق تلقائياً عند فتح التطبيق لأول مرة، ما لم تكن محددة مسبقاً.
  if(!start)setTimeout(locateMe,500);
+ // استعادة طلب الراكب النشط بعد إعادة فتح التطبيق.
+ if(user)setTimeout(restoreCustomerActiveRide,700);
+}
+async function restoreCustomerActiveRide(){
+ if(!user||!db||!map)return;
+ try{
+  const snapshot=await db.collection('rides').where('customerId','==',user.uid).limit(30).get();
+  const active=snapshot.docs
+   .map(doc=>({doc,data:doc.data()||{}}))
+   .filter(item=>['pending','accepted'].includes(item.data.status))
+   .sort((a,b)=>{
+    const at=a.data.createdAt&&a.data.createdAt.toMillis?a.data.createdAt.toMillis():0;
+    const bt=b.data.createdAt&&b.data.createdAt.toMillis?b.data.createdAt.toMillis():0;
+    return bt-at;
+   })[0];
+  if(!active)return;
+  if(currentRideListener){currentRideListener();currentRideListener=null;}
+  passengerSearchingRideRef=active.doc.ref;
+  const rideId=active.doc.id;
+  currentRideListener=active.doc.ref.onSnapshot(docSnap=>{
+   if(!docSnap.exists)return;
+   const ride=docSnap.data()||{};
+   if(ride.status==='pending'){
+    hidePassengerDriverCard();
+    el('app').classList.remove('ride-accepted');
+    el('rideSearchStatus').textContent='🔎 طلبك ما زال يبحث عن سائق.';
+    showDriverSearch('تمت استعادة طلب رحلتك','نواصل البحث عن سائق لقبول الرحلة');
+    if(!searchStartedAt)startDriverSearchTimer();
+   }else if(ride.status==='accepted'){
+    hideDriverSearch();
+    el('app').classList.add('ride-accepted');
+    customerCurrentRideId=rideId;
+    const parts=String(ride.pickup||'').split(',').map(Number);
+    customerRidePickup=parts.length===2&&parts.every(Number.isFinite)?{lat:parts[0],lng:parts[1]}:null;
+    el('rideSearchStatus').textContent='✅ تمت استعادة رحلتك — السائق في الطريق.';
+    renderPassengerDriverCard(ride,rideId);
+    if(ride.driverLocation)updateCustomerDriverLocation(ride.driverLocation);
+    startPassengerLocationSharing(rideId);
+   }else if(['completed','cancelled'].includes(ride.status)){
+    hideDriverSearch();
+    hidePassengerDriverCard();
+    el('app').classList.remove('ride-accepted');
+    stopPassengerLocationSharing();
+    customerCurrentRideId=null;
+    customerRidePickup=null;
+    if(currentRideListener){currentRideListener();currentRideListener=null;}
+    passengerSearchingRideRef=null;
+    el('rideSearchStatus').textContent=ride.status==='completed'?'🏁 رحلتك مكتملة.':'تم إلغاء الرحلة.';
+   }
+  },error=>{
+   console.error('Restore active ride:',error);
+   message('status','تعذر استعادة الرحلة: '+error.message);
+  });
+ }catch(error){
+  console.error('Restore active ride:',error);
+  message('status','تعذر تحميل رحلتك السابقة: '+error.message);
+ }
 }
 function initMap(){
  if(map){setTimeout(()=>map.invalidateSize(),250);return;}
