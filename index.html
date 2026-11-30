@@ -1378,6 +1378,7 @@ function renderDriverAcceptedMapCard(ride,rideId){
 }
 function hideDriverAcceptedMapCard(){const box=el('driverRideMapCard');if(box){box.classList.remove('visible');box.innerHTML='';}}
 function renderPassengerDriverCard(ride,rideId){
+ if(ride&&ride.rideStarted===true){el('app').classList.add('ride-accepted','ride-in-progress');hidePassengerDriverCard();hideDriverSearch();return;}
  const box=el('passengerDriverCard');if(!box)return;
  const name=escapeHtml(ride.driverName||'سائق فيراري'),phone=String(ride.driverPhone||'').replace(/[^+0-9]/g,'');
  const photo=ride.driverPhotoURL?'<img src="'+String(ride.driverPhotoURL).replace(/"/g,'&quot;')+'" alt="صورة السائق">':'<div class="placeholder">👤</div>';
