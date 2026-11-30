@@ -508,6 +508,8 @@ function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':
 
 function openApp(){
  el('intro').style.display='none';el('app').style.display='block';initMap();
+ // تحديد نقطة الانطلاق تلقائياً عند فتح التطبيق لأول مرة، ما لم تكن محددة مسبقاً.
+ if(!start)setTimeout(locateMe,500);
 }
 function initMap(){
  if(map){setTimeout(()=>map.invalidateSize(),250);return;}
