@@ -241,7 +241,7 @@ input,select{font-family:inherit}
  <button class="locate-btn" onclick="locateMe()">◎</button>
  <div class="map-hint" id="mapHint">حرّك الخريطة أو ابحث عن موقعك</div>
  <div id="liveRouteInfo" aria-live="polite"></div>
- <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false"><span class="availability-light"></span><span id="driverAvailabilityText">إيقاف استقبال الرحلات</span></button>
+ <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false" style="display:none;position:fixed;z-index:99999;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px"><span class="availability-light"></span><span id="driverAvailabilityText">إيقاف استقبال الرحلات</span></button>
  <div id="driverRideMapCard" aria-live="polite"></div>
  <div id="passengerDriverCard" aria-live="polite"></div>
  <div id="driverSearchOverlay" role="status" aria-live="polite">
@@ -759,7 +759,7 @@ function showLogin(mode='login'){
  openApp();closePanels();toggleMenu(false);el('login').style.display='block';setAuthMode(mode);
 }
 function closeLogin(){el('login').style.display='none'}
-function closePanels(){['login','myRides','driverPanel','driverApplication','adminPanel'].forEach(id=>{el(id).style.display='none'})}
+function closePanels(){['login','myRides','driverPanel','driverApplication','adminPanel'].forEach(id=>{el(id).style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
 function setAuthMode(mode){
  authMode=mode;const isRegister=mode==='register';
  el('authTitle').textContent=isRegister?'إنشاء حساب جديد':'تسجيل الدخول';
@@ -1370,6 +1370,7 @@ let driverAccepting=false;
 function updateDriverAvailabilityButton(){
  const button=el('driverAvailabilityToggle'),label=el('driverAvailabilityText');
  if(!button||!label)return;
+ button.style.display='flex';
  button.classList.toggle('is-active',driverAccepting);
  button.setAttribute('aria-pressed',String(driverAccepting));
  label.textContent=driverAccepting?'نشط — يستقبل الرحلات':'متوقف — لا يستقبل رحلات';
