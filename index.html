@@ -69,7 +69,7 @@ input,select{font-family:inherit}
 /* وضع مستقل للسائق: إخفاء واجهة حجز الراكب وخانات البحث والسيارات */
 #app.driver-mode #customerSheet{display:none!important}
 #driverAvailabilityToggle{display:none;position:absolute;z-index:700;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px}
-#app.driver-mode #driverAvailabilityToggle{display:flex}
+#app.driver-mode #driverAvailabilityToggle{display:flex!important;position:fixed!important;z-index:9999!important;bottom:calc(18px + env(safe-area-inset-bottom))!important;left:50%!important;transform:translateX(-50%)!important}
 #driverAvailabilityToggle .availability-light{width:13px;height:13px;border-radius:50%;background:#9aa1a9;box-shadow:0 0 0 4px #9aa1a922}
 #driverAvailabilityToggle.is-active{background:#eafff0;border-color:#18b957;color:#087c35;box-shadow:0 5px 22px #18b95733}
 #driverAvailabilityToggle.is-active .availability-light{background:#18c65a;box-shadow:0 0 0 5px #18c65a2b,0 0 14px #18c65a}
@@ -1397,6 +1397,7 @@ function showDriverPanel(){
  if(!user){showLogin('login');return}
  if(!profile||profile.role!=='driver'||profile.approved!==true){alert('هذا الحساب ليس حساب سائق معتمداً بعد.');return}
  el('driverPanel').style.display='none';
+ el('app').classList.add('driver-mode');
  el('driverName').value=profile.driverName||localStorage.getItem('ferrariDriverName')||'';
  el('vehicleType').value=profile.vehicleType||localStorage.getItem('ferrariVehicleType')||'';
  el('driverPhone').value=profile.driverPhone||localStorage.getItem('ferrariDriverPhone')||'';
