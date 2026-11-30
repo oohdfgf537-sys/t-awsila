@@ -499,7 +499,7 @@ async function enableFerrariNotifications(){
 }
 auth.onAuthStateChanged(async u=>{
  user=u;
- if(u){await loadProfile();await updateAccountInfo();}
+ if(u){await loadProfile();await updateAccountInfo();if(el('app').style.display==='block'&&map)setTimeout(restoreCustomerActiveRide,500);}
  else{profile=null;el('accountInfo').textContent='مرحباً بك';}
 });
 function el(id){return document.getElementById(id)}
