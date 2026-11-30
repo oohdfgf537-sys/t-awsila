@@ -437,6 +437,7 @@ let activeDriverAlertRideId=null,driverAudioContext=null,driverAudioReady=false;
 
 firebase.initializeApp(firebaseConfig);
 auth=firebase.auth();db=firebase.firestore();
+auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(error=>console.error('تعذر تثبيت حفظ تسجيل الدخول:',error));
 async function enableFerrariNotifications(){
   try{
     if(!user){
@@ -494,10 +495,23 @@ async function enableFerrariNotifications(){
 auth.onAuthStateChanged(async u=>{
  user=u;
  if(u){
-  await loadProfile();
-  await updateAccountInfo();
-  if(el('app').style.display==='block'&&map)setTimeout(restoreCustomerActiveRide,500);
- }else{profile=null;el('accountInfo').textContent='مرحباً بك';}
+  try{
+   await loadProfile();
+   await updateAccountInfo();
+   el('intro').style.display='none';
+   el('app').style.display='block';
+   initMap();
+   showHomeForRole();
+   if(map)setTimeout(restoreCustomerActiveRide,700);
+  }catch(error){
+   console.error('تعذر استعادة جلسة FERRARI:',error);
+   el('intro').style.display='block';
+   el('app').style.display='none';
+  }
+ }else{
+  profile=null;
+  el('accountInfo').textContent='مرحباً بك';
+ }
 });
 function el(id){return document.getElementById(id)}
 function message(id,text){el(id).textContent=text}
