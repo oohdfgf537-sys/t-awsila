@@ -24,7 +24,8 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "ferrari-app-v2";
+const CACHE_NAME = "ferrari-app-v3";
+// Force installed clients to activate the latest FERRARI app shell.
 
 const FILES = [
   "./",
