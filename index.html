@@ -74,6 +74,9 @@ input,select{font-family:inherit}
 /* بعد قبول الرحلة نعرض الخريطة كاملة */
 #app.ride-accepted #customerSheet{display:none!important}
 #app.ride-accepted #mapHint{display:block}
+#app.ride-in-progress #passengerDriverCard{display:none!important}
+#app.ride-in-progress #mapHint{display:none!important}
+#app.ride-in-progress #liveRouteInfo{top:calc(12px + env(safe-area-inset-top));right:12px;left:12px}
 
 .handle{width:42px;height:5px;border-radius:8px;background:#ddd;margin:0 auto 13px}
 .sheet-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
@@ -433,6 +436,7 @@ let searchStartedAt=null,searchTimerInterval=null,passengerSearchingRideRef=null
 let driverLocationWatchId=null,driverTrackingRideId=null,passengerLocationWatchId=null,passengerTrackingRideId=null,driverLiveMarker=null,driverLiveRoute=null,passengerLiveMarker=null,customerLiveMarker=null,passengerLiveRoute=null,driverSelfMarker=null,driverCurrentPoint=null,passengerCurrentPoint=null,driverRouteFetchAt=0;
 let customerRidePickup=null,lastEtaFetchAt=0,lastEtaPoint=null,pendingRideIds=new Set(),pendingFirstSnapshot=true;
 let customerCurrentRideId=null,passengerArrivalNotifiedRideId=null;
+let customerTripRoute=null,customerDestinationMarker=null,customerTripRouteAt=0,customerTripRouteOrigin=null;
 let activeDriverAlertRideId=null,driverAudioContext=null,driverAudioReady=false;
 
 firebase.initializeApp(firebaseConfig);
@@ -555,6 +559,7 @@ async function restoreCustomerActiveRide(){
     el('rideSearchStatus').textContent='✅ تمت استعادة رحلتك — السائق في الطريق.';
     renderPassengerDriverCard(ride,rideId);
     if(ride.driverLocation)updateCustomerDriverLocation(ride.driverLocation,ride.rideStarted===true);
+    if(ride.rideStarted===true)showPassengerTripOnMap(ride);
     startPassengerLocationSharing(rideId);
    }else if(['completed','cancelled'].includes(ride.status)){
     hideDriverSearch();
@@ -1086,8 +1091,9 @@ async function requestRide(){
     const parts=String(ride.pickup||'').split(',').map(Number);
     customerRidePickup=parts.length===2&&parts.every(Number.isFinite)?{lat:parts[0],lng:parts[1]}:null;
     customerCurrentRideId=rideRef.id;
-    if(ride.driverLocation)updateCustomerDriverLocation(ride.driverLocation);
-    else el('rideSearchStatus').textContent+=' — بانتظار موقع السائق...';
+    if(ride.driverLocation)updateCustomerDriverLocation(ride.driverLocation,ride.rideStarted===true);
+    if(ride.rideStarted===true)showPassengerTripOnMap(ride);
+    else if(!ride.driverLocation)el('rideSearchStatus').textContent+=' — بانتظار موقع السائق...';
    }else if(ride.status==='completed'){
     const completedKey='ferrari-driver-completed-'+rideRef.id;
     let wasCompletedShown=false;try{wasCompletedShown=localStorage.getItem(completedKey)==='1'}catch(e){}
@@ -1273,6 +1279,7 @@ function showLiveMap(){
  message('driverStatus','وضع السائق: الخريطة كاملة، وموقع الراكب المباشر يظهر عند وصول تحديثه.');
 }
 function stopDriverMapTracking(){
+  clearPassengerTripMap();
  if(driverLiveMarker&&map){map.removeLayer(driverLiveMarker);driverLiveMarker=null}
  if(driverLiveRoute&&map){map.removeLayer(driverLiveRoute);driverLiveRoute=null}
  if(passengerLiveRoute&&map){map.removeLayer(passengerLiveRoute);passengerLiveRoute=null}
@@ -1379,6 +1386,44 @@ function renderPassengerDriverCard(ride,rideId){
  box.classList.add('visible');
 }
 function hidePassengerDriverCard(){const box=el('passengerDriverCard');if(box){box.classList.remove('visible');box.innerHTML='';}}
+function clearPassengerTripMap(){
+ if(customerTripRoute&&map){map.removeLayer(customerTripRoute);customerTripRoute=null;}
+ if(customerDestinationMarker&&map){map.removeLayer(customerDestinationMarker);customerDestinationMarker=null;}
+ customerTripRouteAt=0;customerTripRouteOrigin=null;
+ el('app').classList.remove('ride-in-progress');
+}
+async function showPassengerTripOnMap(ride){
+ if(!map||!ride||ride.rideStarted!==true)return;
+ el('app').classList.add('ride-accepted','ride-in-progress');
+ hidePassengerDriverCard();hideDriverSearch();
+ const hint=el('mapHint');if(hint)hint.style.display='none';
+ const parts=String(ride.destination||'').split(',').map(Number);
+ if(parts.length!==2||!parts.every(Number.isFinite)||Math.abs(parts[0])>90||Math.abs(parts[1])>180)return;
+ const destination=L.latLng(parts[0],parts[1]);
+ if(!customerDestinationMarker){
+  const icon=L.divIcon({className:'',html:'<div style="width:34px;height:34px;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#e91e70;box-shadow:0 2px 8px #0005;display:grid;place-items:center"><span style="transform:rotate(45deg);color:#fff;font-size:17px;font-weight:bold">★</span></div>',iconSize:[34,34],iconAnchor:[17,34]});
+  customerDestinationMarker=L.marker(destination,{icon,zIndexOffset:1200}).addTo(map).bindPopup('وجهتك');
+ }else customerDestinationMarker.setLatLng(destination);
+ const origin=driverLiveMarker?driverLiveMarker.getLatLng():null;
+ if(!origin)return;
+ const now=Date.now();
+ if(customerTripRoute&&customerTripRouteOrigin&&origin.distanceTo(customerTripRouteOrigin)<150&&now-customerTripRouteAt<18000)return;
+ customerTripRouteAt=now;customerTripRouteOrigin=origin;
+ try{
+  const url='https://router.project-osrm.org/route/v1/driving/'+origin.lng+','+origin.lat+';'+destination.lng+','+destination.lat+'?overview=full&geometries=geojson';
+  const response=await fetch(url);if(!response.ok)throw new Error('route unavailable');
+  const data=await response.json();if(!data.routes||!data.routes.length)throw new Error('no route');
+  if(customerTripRoute)map.removeLayer(customerTripRoute);
+  customerTripRoute=L.geoJSON(data.routes[0].geometry,{style:{color:'#1677e8',weight:7,opacity:.9}}).addTo(map);
+  const mins=Math.max(1,Math.ceil(data.routes[0].duration/60));
+  el('liveRouteInfo').innerHTML='🚗 <b>رحلتك جارية إلى '+escapeHtml(ride.destinationName||'وجهتك')+'</b><br>الوقت المتبقي التقريبي: <b>'+mins+' دقيقة</b>';
+  el('liveRouteInfo').classList.add('visible');
+ }catch(error){
+  if(customerTripRoute)map.removeLayer(customerTripRoute);
+  customerTripRoute=L.polyline([origin,destination],{color:'#1677e8',weight:6,opacity:.85,dashArray:'10 9'}).addTo(map);
+  el('liveRouteInfo').textContent='🚗 رحلتك جارية إلى '+(ride.destinationName||'وجهتك');el('liveRouteInfo').classList.add('visible');
+ }
+}
 async function cancelAcceptedRide(rideId){
  if(!user||!confirm('هل تريد إلغاء هذه الرحلة؟'))return;
  try{const ref=db.collection('rides').doc(rideId),snap=await ref.get();if(!snap.exists||snap.data().status!=='accepted'){alert('هذه الرحلة لم تعد قيد التنفيذ.');return;}const r=snap.data();if(r.customerId!==user.uid&&r.driverId!==user.uid){alert('لا تملك صلاحية إلغاء هذه الرحلة.');return;}await ref.update({status:'cancelled',cancelledBy:user.uid});stopDriverLocationSharing();stopPassengerLocationSharing();stopDriverMapTracking();hideDriverAcceptedMapCard();hidePassengerDriverCard();el('liveRouteInfo').classList.remove('visible');alert('تم إلغاء الرحلة.');}
