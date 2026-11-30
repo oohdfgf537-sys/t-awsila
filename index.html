@@ -297,6 +297,7 @@ input,select{font-family:inherit}
   <button class="menuitem" type="button" onclick="enableFerrariNotifications()">🔔 تفعيل إشعارات فيراري</button>
   <button class="menuitem" onclick="showMyRides()">🚘 رحلاتي</button>
   <button class="menuitem" onclick="showDriverPanel()">🚖 وضع السائق</button>
+  <button class="menuitem" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
   <button class="menuitem" id="adminMenuButton" style="display:none" onclick="showAdminPanel()">🛡️ لوحة الإدارة</button>
   <button class="menuitem" onclick="showDriverApplication()">📝 التسجيل كسائق</button>
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
@@ -385,16 +386,17 @@ input,select{font-family:inherit}
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>رحلاتي</h2></div>
  <div id="myRidesList"><p>جارٍ تحميل الرحلات...</p></div>
 </section>
-<section id="driverPanel" class="panel">
- <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>لوحة السائق</h2></div>
+<section id="driverPanel" aria-hidden="true" style="display:none!important">
+ <p id="activeRides"></p><div id="pendingRides"></div>
+</section>
+<section id="driverSettings" class="panel">
+ <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>بيانات السائق</h2></div>
  <p id="driverStatus" class="msg"></p>
  <label>اسم السائق</label><input id="driverName" placeholder="اكتب اسمك">
  <label>نوع السيارة</label><input id="vehicleType" placeholder="مثال: هيونداي إلنترا">
  <label>رقم الهاتف للتواصل مع الراكب</label><input id="driverPhone" type="tel" placeholder="أدخل رقم هاتفك مع مفتاح الدولة">
  <label>صورة السائق</label><input id="driverPhotoFile" type="file" accept="image/*" onchange="previewDriverPhoto(event)"><img id="driverPhotoPreview" alt="صورة السائق">
  <button class="btn" onclick="saveDriverInfo()">حفظ بياناتي</button>
- <button class="btn" type="button" onclick="showLiveMap()">🗺️ عرض الخريطة والموقع المباشر</button>
- <h3>رحلاتي المقبولة</h3><div id="activeRides"><p>جارٍ تحميل الرحلات المقبولة...</p></div><h3>الرحلات المتاحة</h3><div id="pendingRides"><p>جارٍ تحميل الرحلات...</p></div>
 </section>
 <section id="adminPanel" class="panel">
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>لوحة إدارة FERRARI</h2></div>
@@ -760,7 +762,7 @@ function showLogin(mode='login'){
  openApp();closePanels();toggleMenu(false);el('login').style.display='block';setAuthMode(mode);
 }
 function closeLogin(){el('login').style.display='none'}
-function closePanels(){['login','myRides','driverPanel','driverApplication','adminPanel'].forEach(id=>{el(id).style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
+function closePanels(){['login','myRides','driverPanel','driverSettings','driverApplication','adminPanel'].forEach(id=>{const node=el(id);if(node)node.style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
 function setAuthMode(mode){
  authMode=mode;const isRegister=mode==='register';
  el('authTitle').textContent=isRegister?'إنشاء حساب جديد':'تسجيل الدخول';
@@ -1394,15 +1396,25 @@ async function toggleDriverAvailability(){
  }catch(e){alert('تعذر تغيير حالة استقبال الرحلات: '+(e.code||'')+' — '+e.message)}
 }
 /* فتح وضع السائق على الخريطة بدلاً من لوحة كبيرة */
+function showDriverSettings(){
+ toggleMenu(false);closePanels();
+ if(!user){showLogin('login');return}
+ if(!profile||profile.role!=='driver'||profile.approved!==true){alert('هذه الصفحة متاحة للسائق المعتمد فقط.');return}
+ el('app').classList.remove('driver-mode');
+ el('driverName').value=profile.driverName||localStorage.getItem('ferrariDriverName')||'';
+ el('vehicleType').value=profile.vehicleType||localStorage.getItem('ferrariVehicleType')||'';
+ el('driverPhone').value=profile.driverPhone||localStorage.getItem('ferrariDriverPhone')||'';
+ selectedDriverPhoto=profile.driverPhotoURL||localStorage.getItem('ferrariDriverPhoto')||'';
+ const preview=el('driverPhotoPreview');
+ if(selectedDriverPhoto){preview.src=selectedDriverPhoto;preview.style.display='block'}else{preview.removeAttribute('src');preview.style.display='none'}
+ el('driverSettings').style.display='block';
+}
 function showDriverPanel(){
  toggleMenu(false);closePanels();
  if(!user){showLogin('login');return}
  if(!profile||profile.role!=='driver'||profile.approved!==true){alert('هذا الحساب ليس حساب سائق معتمداً بعد.');return}
  el('driverPanel').style.display='none';
  el('app').classList.add('driver-mode');
- el('driverName').value=profile.driverName||localStorage.getItem('ferrariDriverName')||'';
- el('vehicleType').value=profile.vehicleType||localStorage.getItem('ferrariVehicleType')||'';
- el('driverPhone').value=profile.driverPhone||localStorage.getItem('ferrariDriverPhone')||'';
  selectedDriverPhoto=profile.driverPhotoURL||localStorage.getItem('ferrariDriverPhoto')||'';
  driverAccepting=profile.driverAccepting===true;updateDriverAvailabilityButton();
  unlockDriverAudio();
