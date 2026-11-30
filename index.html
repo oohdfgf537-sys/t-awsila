@@ -67,11 +67,7 @@ input,select{font-family:inherit}
 .map-hint{position:absolute;z-index:450;top:76px;right:50%;transform:translateX(50%);background:#fff;border-radius:25px;padding:9px 14px;box-shadow:0 3px 15px #0002;font-size:12px;white-space:nowrap;color:#555}
 .sheet{position:absolute;bottom:0;right:0;left:0;z-index:600;background:white;border-radius:25px 25px 0 0;padding:10px 17px calc(15px + env(safe-area-inset-bottom));box-shadow:0 -5px 25px #0002;max-height:78%;overflow-y:auto}
 /* وضع مستقل للسائق: إخفاء واجهة حجز الراكب وخانات البحث والسيارات */
-#app.map-expanded #customerSheet{display:none!important}
-#app.map-expanded #mapExpandToggle{display:flex!important}
-#mapExpandToggle{display:none;position:absolute;z-index:650;bottom:18px;left:50%;transform:translateX(-50%);align-items:center;justify-content:center;gap:8px;padding:13px 20px;border:0;border-radius:24px;background:#ed1675;color:#fff;font-size:14px;font-weight:800;box-shadow:0 4px 18px #ed167555}
 #app.driver-mode #customerSheet{display:none!important}
-#app.driver-mode #mapExpandToggle{display:none!important}
 #app.driver-mode #driverSearchOverlay{display:none!important}
 #app.driver-mode #mapHint{display:none!important}
 #app.driver-mode #liveRouteInfo{top:78px}
@@ -359,7 +355,6 @@ input,select{font-family:inherit}
   <p class="note" id="status">حدد موقع الانطلاق والوجهة لعرض السعر والمسافة</p>
   <p class="msg" id="rideSearchStatus" aria-live="polite"></p>
  </div>
- <button type="button" id="mapExpandToggle" onclick="showCustomerSheet()">إظهار تفاصيل الرحلة　⌃</button>
 </section>
 
 <section id="login" class="panel">
@@ -608,12 +603,6 @@ function initMap(){
  setTimeout(()=>map.invalidateSize(),300);
 }
 
-function showCustomerSheet(){
- const app=el('app');
- if(!app)return;
- app.classList.remove('map-expanded');
- setTimeout(()=>{if(map)map.invalidateSize();},250);
-}
 function toggleRouteSelector(forceOpen){
   const sheet=el('customerSheet'),button=el('routeSelectorToggle');
   if(!sheet||!button)return;
@@ -713,10 +702,7 @@ function selectPoint(e){
  const type=mapSelectionMode;mapSelectionMode=null;
  setPoint(type,e.latlng,type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة');
  el(type==='pickup'?'pickupSearch':'destinationSearch').value=type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة';
- if(type==='destination'){
-  el('app').classList.add('map-expanded');
-  setTimeout(()=>{if(map)map.invalidateSize();},250);
- }
+ if(type==='destination')toggleRouteSelector(false);
  if(start&&end){map.fitBounds(L.latLngBounds(start,end),{padding:[45,45]});calculateEstimate();}
 }
 
