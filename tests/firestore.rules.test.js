@@ -136,6 +136,8 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(runTransaction(db, async (tx) => {
       const rideSnap = await tx.get(rideRef);
       const userSnap = await tx.get(userRef);
+      const ledgerSnap = await tx.get(ledgerRef);
+      if (ledgerSnap.exists()) throw new Error("Unexpected existing ledger");
       if (!rideSnap.exists() || !userSnap.exists()) throw new Error("Seed data missing");
 
       const balanceBeforeMinor = userSnap.data().walletBalanceMinor;
@@ -237,18 +239,34 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     const data = {topupId:"topup-admin",driverId,type:"topup",amountMinor:3000,balanceBeforeMinor:-100,balanceAfterMinor:2900,createdAt:serverTimestamp()};
     const wrong = writeBatch(db);
     wrong.update(topup,{status:"approved"});
-    wrong.update(user,{walletBalanceMinor:5900});
+    wrong.update(user,{walletBalanceMinor:5900,lastWalletTopupId:"topup-admin"});
     wrong.set(ledger,{...data,amountMinor:6000,balanceAfterMinor:5900});
     await assertFails(wrong.commit());
     const batch = writeBatch(db);
     batch.update(topup,{status:"approved"});
-    batch.update(user,{walletBalanceMinor:2900});
+    batch.update(user,{walletBalanceMinor:2900,lastWalletTopupId:"topup-admin"});
     batch.set(ledger,data);
     await assertSucceeds(batch.commit());
+    await assertFails(updateDoc(user,{walletBalanceMinor:5900}));
+    await assertFails(updateDoc(topup,{status:"pending"}));
     const repeat = writeBatch(db);
     repeat.update(user,{walletBalanceMinor:5900});
     repeat.set(ledger,{...data,balanceBeforeMinor:2900,balanceAfterMinor:5900});
     await assertFails(repeat.commit());
     if ((await getDoc(user)).data().walletBalanceMinor !== 2900) throw new Error("Unexpected balance");
+  });
+  it("rounds 10.15 LYD to 1.02 commission and permits negative settlement", async () => {
+    await seed({
+      ["users/"+driverId]: {role:"driver",approved:true,walletBalanceMinor:100},
+      "rides/rounding": {customerId,driverId,status:"accepted",rideStarted:true,price:10.15}
+    });
+    const db=driverDb(), ride=doc(db,"rides/rounding"), user=doc(db,"users/"+driverId), ledger=doc(db,"commissionTransactions/rounding");
+    await assertSucceeds(runTransaction(db,async tx=>{
+      await tx.get(ride); await tx.get(user); await tx.get(ledger);
+      tx.update(ride,{status:"completed"});
+      tx.update(user,{walletBalanceMinor:-2,lastCommissionRideId:"rounding"});
+      tx.set(ledger,{rideId:"rounding",driverId,customerId,fareMinor:1015,commissionMinor:102,rateBasisPoints:1000,balanceBeforeMinor:100,balanceAfterMinor:-2,createdAt:serverTimestamp()});
+    }));
+    if ((await getDoc(user)).data().walletBalanceMinor!==-2) throw new Error("Incorrect balance");
   });
 });
