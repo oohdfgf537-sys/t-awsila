@@ -409,24 +409,12 @@ input,select{font-family:inherit}
  <button class="btn" onclick="saveDriverInfo()">حفظ بياناتي</button>
 </section>
 <section id="adminPanel" class="panel">
- <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>لوحة إدارة FERRARI</h2></div>
- <p class="msg">مرحباً بك في لوحة الإدارة. هذه الصفحة متاحة لحسابات الإدارة المعتمدة فقط.</p>
- <div class="admin-stats">
-  <div class="admin-stat"><strong id="adminUsersCount">—</strong><span>المستخدمون</span></div>
-  <div class="admin-stat"><strong id="adminDriversCount">—</strong><span>السائقون المعتمدون</span></div>
-  <div class="admin-stat"><strong id="adminApplicationsCount">—</strong><span>طلبات السائقين المعلقة</span></div>
-  <div class="admin-stat"><strong id="adminRidesCount">—</strong><span>الرحلات</span></div>
- </div>
- <button class="btn" type="button" onclick="loadAdminDashboard()">تحديث بيانات اللوحة ↻</button>
- <div class="admin-section-title"><h3>طلبات التسجيل كسائق</h3></div>
- <div id="adminApplications"><div class="admin-empty">جارٍ تحميل الطلبات...</div></div>
- <div class="admin-section-title"><h3>طلبات تعبئة المحافظ</h3></div>
- <div id="adminWalletTopups"><div class="admin-empty">جارٍ تحميل طلبات التعبئة...</div></div>
- <div class="admin-section-title"><h3>المستخدمون والسائقون</h3></div>
- <div id="adminUsers"><div class="admin-empty">جارٍ تحميل المستخدمين...</div></div>
- <div class="admin-section-title"><h3>الرحلات</h3></div>
- <div id="adminRides"><div class="admin-empty">جارٍ تحميل الرحلات...</div></div>
- <p id="adminMessage" class="msg" aria-live="polite"></p>
+<style>#adminPanel [hidden]{display:none!important}.admin-task-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}.admin-task{background:#fff;border:1px solid #f5b7d1;border-radius:18px;min-height:112px;padding:12px 6px;color:#a91b59;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font:inherit;font-weight:bold;cursor:pointer}.admin-task-icon{font-size:28px}.admin-task strong{font-size:20px}</style>
+<div class="panel-head"><button class="circle" onclick="adminBack()">←</button><h2 id="adminPageTitle">لوحة إدارة FERRARI</h2></div>
+<div id="adminTaskHome"><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span class="admin-task-icon">👤</span><span>طلبات السائقين</span><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon">🚘</span><span>إدارة السائقين</span><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon">👥</span><span>المستخدمون</span><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span class="admin-task-icon">💳</span><span>تعبئة المحافظ</span></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon">📍</span><span>الرحلات</span><strong id="adminRidesCount">—</strong></button></div></div>
+<button class="btn" type="button" onclick="loadAdminDashboard()">تحديث البيانات ↻</button>
+<div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>تعبئة المحافظ</h3><div id="adminWalletTopups"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
+<p id="adminMessage" class="msg" aria-live="polite"></p>
 </section>
 <section id="driverApplication" class="panel">
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>التسجيل كسائق</h2></div>
@@ -924,6 +912,13 @@ async function showAdminPanel(){
  toggleMenu(false);closePanels();el('adminPanel').style.display='block';
  await loadAdminDashboard();
 }
+function showAdminTask(key){
+ const names={applications:'طلبات السائقين',drivers:'إدارة السائقين',users:'المستخدمون',wallet:'تعبئة المحافظ',rides:'الرحلات'};
+ el('adminTaskHome').hidden=!!key;
+ el('adminPageTitle').textContent=names[key]||'لوحة إدارة FERRARI';
+ document.querySelectorAll('[data-admin-task]').forEach(x=>x.hidden=x.dataset.adminTask!==key);
+}
+function adminBack(){if(el('adminTaskHome').hidden)showAdminTask(null);else closePanels();}
 async function loadAdminDashboard(){
  if(!user||!isAdminUser){message('adminMessage','ليس لديك صلاحية الوصول إلى لوحة الإدارة.');return}
  message('adminMessage','جارٍ تحميل البيانات...');
@@ -967,7 +962,11 @@ function renderAdminApplications(items){
  });
 }
 function renderAdminUsers(items){
- const box=el('adminUsers');
+ renderAdminUserGroup(items.filter(u=>u.role==='driver'&&u.approved===true),'adminDrivers');
+ renderAdminUserGroup(items.filter(u=>!(u.role==='driver'&&u.approved===true)),'adminUsers');
+}
+function renderAdminUserGroup(items,id){
+ const box=el(id);
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
  box.innerHTML=items.map(u=>{
   const approved=u.role==='driver'&&u.approved===true;
