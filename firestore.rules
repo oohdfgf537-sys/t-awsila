@@ -32,7 +32,10 @@ service cloud.firestore {
     match /users/{userId} {
       allow create: if signedIn()
         && request.auth.uid == userId
-        && request.resource.data.role == "customer";
+        && request.resource.data.role == "customer"
+        && request.resource.data.get("approved", false) == false
+        && request.resource.data.get("walletBalanceMinor", 0) == 0
+        && !("lastCommissionRideId" in request.resource.data);
 
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -69,9 +72,10 @@ service cloud.firestore {
         return signedIn()
           && request.auth.uid == userId
           && changed.hasOnly(["walletBalanceMinor", "lastCommissionRideId"])
-          && changed.hasAll(["walletBalanceMinor", "lastCommissionRideId"])
+          && changed.hasAll(["lastCommissionRideId"])
           && request.resource.data.walletBalanceMinor is int
           && request.resource.data.lastCommissionRideId is string
+          && !exists(ledgerPath)
           && existsAfter(ledgerPath)
           && existsAfter(ridePath)
           && getAfter(ridePath).data.status == "completed"
@@ -303,6 +307,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           "topupId","driverId","type","amountMinor","balanceBeforeMinor","balanceAfterMinor","createdAt"
         ])
+        && get(/databases/$(database)/documents/walletTopups/$(transactionId)).data.status == "pending"
+        && get(/databases/$(database)/documents/walletTopups/$(transactionId)).data.amountMinor == request.resource.data.amountMinor
         && getAfter(/databases/$(database)/documents/walletTopups/$(transactionId)).data.status == "approved"
         && getAfter(/databases/$(database)/documents/walletTopups/$(transactionId)).data.driverId == request.resource.data.driverId
         && getAfter(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor
