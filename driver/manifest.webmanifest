@@ -1,0 +1,26 @@
+{
+  "name": "FERRARI Driver | فيراري للسائق",
+  "short_name": "FERRARI Driver",
+  "description": "تطبيق فيراري المستقل للسائقين المعتمدين",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff0f6",
+  "theme_color": "#ed1675",
+  "categories": [
+    "travel",
+    "transportation"
+  ],
+  "icons": [
+    {
+      "src": "../ferrari-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
