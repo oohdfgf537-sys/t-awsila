@@ -69,8 +69,10 @@ input,select{font-family:inherit}
 /* وضع مستقل للسائق: إخفاء واجهة حجز الراكب وخانات البحث والسيارات */
 #app.driver-mode #customerSheet{display:none!important}
 #driverPanel{display:none!important}
-#driverAvailabilityToggle{display:none;position:absolute;z-index:700;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px}
-#app.driver-mode #driverAvailabilityToggle{display:flex!important;position:fixed!important;z-index:9999!important;bottom:calc(18px + env(safe-area-inset-bottom))!important;left:50%!important;transform:translateX(-50%)!important}
+#driverAvailabilityToggle{display:none;position:static;pointer-events:auto;flex:0 0 auto;padding:9px 11px;min-height:42px;border:1px solid #f3b9b9;border-radius:24px;background:#fff1f1;color:#a82222;font-size:12px;font-weight:900;align-items:center;justify-content:center;gap:6px;white-space:nowrap;box-shadow:0 3px 12px #0002}
+#app.driver-mode #driverAvailabilityToggle{display:flex!important}
+.top{gap:6px}.top .circle{flex:0 0 44px;width:44px;height:44px;pointer-events:auto}.top .brand{min-width:0;padding:10px 11px;font-size:clamp(11px,3.5vw,17px);white-space:nowrap}
+#driverAvailabilityToggle:not(.is-active) .availability-light{background:#dc2626}
 #driverAvailabilityToggle .availability-light{width:13px;height:13px;border-radius:50%;background:#9aa1a9;box-shadow:0 0 0 4px #9aa1a922}
 #driverAvailabilityToggle.is-active{background:#eafff0;border-color:#18b957;color:#087c35;box-shadow:0 5px 22px #18b95733}
 #driverAvailabilityToggle.is-active .availability-light{background:#18c65a;box-shadow:0 0 0 5px #18c65a2b,0 0 14px #18c65a}
@@ -241,11 +243,11 @@ input,select{font-family:inherit}
  <div class="top">
   <button class="circle" onclick="toggleMenu()">☰</button>
   <div class="brand">FERRARI DRIVER</div>
+  <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false"><span class="availability-light"></span><span id="driverAvailabilityText">متوقف</span></button>
  </div>
  <button class="locate-btn" onclick="locateMe()">◎</button>
  <div class="map-hint" id="mapHint">حرّك الخريطة أو ابحث عن موقعك</div>
  <div id="liveRouteInfo" aria-live="polite"></div>
- <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false" style="display:none;position:fixed;z-index:99999;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px"><span class="availability-light"></span><span id="driverAvailabilityText">إيقاف استقبال الرحلات</span></button>
  <div id="driverRideMapCard" aria-live="polite"></div>
  <div id="passengerDriverCard" aria-live="polite"></div>
  <div id="driverSearchOverlay" role="status" aria-live="polite">
@@ -1451,7 +1453,9 @@ function updateDriverAvailabilityButton(){
  button.style.display='flex';
  button.classList.toggle('is-active',driverAccepting);
  button.setAttribute('aria-pressed',String(driverAccepting));
- label.textContent=driverAccepting?'نشط — يستقبل الرحلات':'متوقف — لا يستقبل رحلات';
+ label.textContent=driverAccepting?'نشط':'متوقف';
+ button.title=driverAccepting?'إيقاف استقبال الرحلات':'تشغيل استقبال الرحلات';
+ button.setAttribute('aria-label',button.title);
 }
 async function toggleDriverAvailability(){
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true)return;
