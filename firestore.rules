@@ -63,19 +63,25 @@ service cloud.firestore {
 
       function validCommissionBalanceUpdate() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        let ride = getAfter(/databases/$(database)/documents/rides/$(getAfter(/databases/$(database)/documents/commissionTransactions/$(request.resource.data.lastCommissionRideId)).data.rideId));
+        let ledgerPath = /databases/$(database)/documents/commissionTransactions/$(request.resource.data.lastCommissionRideId);
+        let ridePath = /databases/$(database)/documents/rides/$(request.resource.data.lastCommissionRideId);
+        let oldBalance = ("walletBalanceMinor" in resource.data) ? resource.data.walletBalanceMinor : 0;
         return signedIn()
           && request.auth.uid == userId
-          && changed.hasOnly(["walletBalanceMinor"])
-          && changed.hasAny(["walletBalanceMinor"])
+          && changed.hasOnly(["walletBalanceMinor", "lastCommissionRideId"])
+          && changed.hasAll(["walletBalanceMinor", "lastCommissionRideId"])
           && request.resource.data.walletBalanceMinor is int
+          && request.resource.data.lastCommissionRideId is string
+          && existsAfter(ledgerPath)
+          && existsAfter(ridePath)
+          && getAfter(ridePath).data.status == "completed"
+          && getAfter(ridePath).data.driverId == request.auth.uid
+          && getAfter(ledgerPath).data.driverId == request.auth.uid
           && request.resource.data.walletBalanceMinor
-             == resource.data.walletBalanceMinor
-                - getAfter(/databases/$(database)/documents/commissionTransactions/$(request.resource.data.lastCommissionRideId)).data.commissionMinor
-          && false;
+             == oldBalance - getAfter(ledgerPath).data.commissionMinor;
       }
 
-      allow update: if isAdmin() || validOwnProfileUpdate();
+      allow update: if isAdmin() || validOwnProfileUpdate() || validCommissionBalanceUpdate();
       allow delete: if isAdmin();
 
       match /ratings/{ratingId} {
@@ -145,7 +151,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL"
           ])
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor >= 0
+          && (!('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor >= 0)
         )
         || (
           approvedDriver()
@@ -178,7 +184,8 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/commissionTransactions/$(rideId)).data.driverId == request.auth.uid
           && getAfter(/databases/$(database)/documents/commissionTransactions/$(rideId)).data.commissionMinor is int
           && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor
-             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor
+             == (('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+                ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor : 0)
                 - getAfter(/databases/$(database)/documents/commissionTransactions/$(rideId)).data.commissionMinor
         )
         || (
@@ -253,6 +260,8 @@ service cloud.firestore {
         && request.resource.data.commissionMinor >= 0
         && request.resource.data.commissionMinor > request.resource.data.fareMinor / 10 - 0.5
         && request.resource.data.commissionMinor <= request.resource.data.fareMinor / 10 + 0.5
+        && request.resource.data.fareMinor > get(/databases/$(database)/documents/rides/$(rideId)).data.price * 100 - 0.5
+        && request.resource.data.fareMinor <= get(/databases/$(database)/documents/rides/$(rideId)).data.price * 100 + 0.5
         && request.resource.data.rateBasisPoints == 1000
         && request.resource.data.createdAt is timestamp
         && request.resource.data.balanceAfterMinor is int
@@ -266,7 +275,8 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor == request.resource.data.balanceAfterMinor
         && request.resource.data.balanceBeforeMinor
-           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor;
+           == (('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+             ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor : 0);
       allow update, delete: if false;
     }
 
