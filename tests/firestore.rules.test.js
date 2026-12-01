@@ -296,4 +296,31 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertFails(setDoc(doc(db,"supportTickets/forged"),{...ticket,ownerId:driverId}));
     await assertFails(setDoc(doc(db,"supportTickets/unrelated"),{...ticket,rideId:"other"}));
   });
+  it("restricts supervisors to delegated tasks and protects administrator accounts", async () => {
+    await seed({
+      ["admins/"+adminId]:{role:"admin"},
+      "users/staff":{role:"customer"},
+      "users/other":{role:"driver",approved:true,walletBalanceMinor:0},
+      "driverApplications/other":{status:"pending"},
+      "walletTopups/other":{driverId:"other",status:"pending",amountMinor:3000},
+      "supportTickets/other":{ownerId:"other",status:"pending"},
+      "commissionTransactions/other":{driverId:"other"}
+    });
+    const admin=driverDb(adminId), staff=driverDb("staff");
+    const ref=doc(admin,"admins/staff");
+    await assertSucceeds(setDoc(ref,{role:"supervisor",permissions:["applications","wallet","support"]}));
+    for(const path of ["driverApplications/other","walletTopups/other","supportTickets/other"]) await assertSucceeds(getDoc(doc(staff,path)));
+    for(const path of ["driverApplications/other","walletTopups/other"]) await assertFails(updateDoc(doc(staff,path),{status:"approved"}));
+    await assertFails(updateDoc(doc(staff,"users/other"),{walletBalanceMinor:3000}));
+    await assertFails(getDoc(doc(staff,"users/other")));
+    await assertFails(getDoc(doc(staff,"commissionTransactions/other")));
+    await assertFails(setDoc(doc(staff,"admins/staff"),{role:"admin"}));
+    await assertFails(setDoc(doc(staff,"admins/new"),{role:"supervisor",permissions:["support"]}));
+    await assertFails(deleteDoc(doc(admin,"admins/"+adminId)));
+    await assertSucceeds(updateDoc(doc(staff,"supportTickets/other"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(ref,{permissions:["support"]}));
+    await assertFails(getDoc(doc(staff,"walletTopups/other")));
+    await assertSucceeds(deleteDoc(ref));
+    await assertFails(getDoc(doc(staff,"supportTickets/other")));
+  });
 });
