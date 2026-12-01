@@ -939,6 +939,7 @@ function startAdminAlerts(){
    const ids=new Set(snap.docs.map(d=>d.id));
    const added=previous===null?0:[...ids].filter(id=>!previous.has(id)).length;
    previous=ids;adminAlertCounts[i]=ids.size;
+   if(i===1)renderAdminWalletTopups(snap.docs.map(d=>({id:d.id,...d.data()})));
    const total=adminAlertCounts[0]+adminAlertCounts[1];
    [['adminMenuPending',total],['adminHeaderPending',total],['adminApplicationsPending',adminAlertCounts[0]],['adminWalletPending',adminAlertCounts[1]]].forEach(([id,n])=>{const e=el(id);if(e){e.textContent=String(n);e.hidden=!n}});
    if(added){
