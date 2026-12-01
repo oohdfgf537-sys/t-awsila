@@ -269,4 +269,13 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }));
     if ((await getDoc(user)).data().walletBalanceMinor!==-2) throw new Error("Incorrect balance");
   });
+  it("validates all three vehicle tariffs and rejects manipulated fares", async () => {
+    const db=driverDb(customerId);
+    for (const [carType,price] of [["standard",8],["comfort",10],["family",12]]) {
+      const ride={customerId,status:"pending",distance:2,carType,price};
+      await assertSucceeds(setDoc(doc(db,"rides/fare-"+carType),ride));
+      await assertFails(setDoc(doc(db,"rides/cheap-"+carType),{...ride,price:0}));
+    }
+    await assertFails(setDoc(doc(db,"rides/unknown-car"),{customerId,status:"pending",distance:2,carType:"unknown",price:8}));
+  });
 });
