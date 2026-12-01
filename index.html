@@ -461,7 +461,7 @@ let activeDriverAlertRideId=null,driverAudioContext=null,driverAudioReady=false;
 
 firebase.initializeApp(firebaseConfig);
 auth=firebase.auth();db=firebase.firestore();
-auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(error=>console.error('تعذر تثبيت حفظ تسجيل الدخول:',error));
+// Preserve existing Firebase persistence on startup; choose it after role verification.
 async function enableFerrariNotifications(){
   try{
     if(!user){
@@ -793,6 +793,7 @@ async function submitAuth(){
    const result=await auth.createUserWithEmailAndPassword(email,password);user=result.user;await loadProfile();
    msg.textContent='تم إنشاء الحساب بنجاح.';
   }else{
+   await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
    const result=await auth.signInWithEmailAndPassword(email,password);user=result.user;await loadProfile();
    msg.textContent='تم تسجيل الدخول بنجاح.';
   }
@@ -855,6 +856,9 @@ async function loadProfile(){
   // لا نعتمد على البريد الإلكتروني: صلاحية الإدارة تُقرأ من وثيقة admins الخاصة بهذا الحساب.
   const adminSnap=await db.collection('admins').doc(user.uid).get();
   isAdminUser=adminSnap.exists&&adminSnap.data()&&adminSnap.data().role==='admin';
+  if(isAdminUser){
+   try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)}catch(error){await auth.signOut();throw error}
+  }else{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)} 
   const ref=db.collection('users').doc(user.uid),snap=await ref.get();
   if(!snap.exists){
    if(!isAdminUser){
