@@ -278,4 +278,22 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }
     await assertFails(setDoc(doc(db,"rides/unknown-car"),{customerId,status:"pending",distance:2,carType:"unknown",price:8}));
   });
+
+  it("protects support ticket ownership and admin replies", async () => {
+    await seed({["admins/"+adminId]:{role:"admin"}});
+    const db=driverDb(customerId), ref=doc(db,"supportTickets/test");
+    await assertSucceeds(setDoc(ref,{ownerId:customerId,subject:"Test",message:"Help",rideId:"",status:"pending",createdAt:serverTimestamp()}));
+    await assertSucceeds(getDoc(ref));
+    await assertFails(getDoc(doc(driverDb(),"supportTickets/test")));
+    await assertFails(updateDoc(ref,{reply:"fake",status:"resolved",updatedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(doc(driverDb(adminId),"supportTickets/test"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp()}));
+    await assertFails(deleteDoc(doc(driverDb(adminId),"supportTickets/test")));
+  });
+  it("rejects forged ticket owners and unrelated rides", async () => {
+    await seed({"rides/other":{customerId:"other",driverId:"other-driver"}});
+    const db=driverDb(customerId);
+    const ticket={ownerId:customerId,subject:"Test",message:"Help",rideId:"",status:"pending",createdAt:serverTimestamp()};
+    await assertFails(setDoc(doc(db,"supportTickets/forged"),{...ticket,ownerId:driverId}));
+    await assertFails(setDoc(doc(db,"supportTickets/unrelated"),{...ticket,rideId:"other"}));
+  });
 });
