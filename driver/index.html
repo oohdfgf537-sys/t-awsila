@@ -1478,6 +1478,7 @@ function showDriverSettings(){
  const preview=el('driverPhotoPreview');
  if(selectedDriverPhoto){preview.src=selectedDriverPhoto;preview.style.display='block'}else{preview.removeAttribute('src');preview.style.display='none'}
  el('driverSettings').style.display='block';
+ updateWalletBalanceUI();
 }
 function showDriverPanel(){
  toggleMenu(false);closePanels();
@@ -1737,14 +1738,14 @@ async function completeRide(rideId){
   const rideRef=db.collection('rides').doc(rideId);
   const userRef=db.collection('users').doc(user.uid);
   const ledgerRef=db.collection('commissionTransactions').doc(rideId);
-  let completedRide=null,commissionMinor=0,newBalance=0;
+  let completedRide=null,commissionMinor=0,newBalance=0,alreadySettled=false;
   await db.runTransaction(async tx=>{
    const rideSnap=await tx.get(rideRef);
    const userSnap=await tx.get(userRef);
    const ledgerSnap=await tx.get(ledgerRef);
    if(!rideSnap.exists)throw new Error('الرحلة غير موجودة.');
    const ride=rideSnap.data()||{};
-   if(ride.status==='completed'&&ledgerSnap.exists){completedRide=ride;return;}
+   if(ride.status==='completed'&&ledgerSnap.exists){alreadySettled=true;completedRide=ride;commissionMinor=Number(ledgerSnap.data().commissionMinor||0);newBalance=userSnap.exists&&Number.isInteger(userSnap.data().walletBalanceMinor)?userSnap.data().walletBalanceMinor:0;return;}
    if(ride.driverId!==user.uid||ride.status!=='accepted'||ride.rideStarted!==true)throw new Error('لا يمكن إنهاء الرحلة قبل بدء الرحلة.');
    if(ledgerSnap.exists)throw new Error('يوجد سجل عمولة سابق لهذه الرحلة؛ أوقفنا العملية منعاً للخصم المكرر.');
    const fare=Number(ride.price);
@@ -1764,6 +1765,7 @@ async function completeRide(rideId){
    });
   });
   await updateWalletBalanceUI();
+  if(alreadySettled){alert('هذه الرحلة مكتملة مسبقاً، وتم تسجيل العمولة مرة واحدة. رصيدك الحالي: '+(newBalance/100).toFixed(2)+' د.ل.');return;}
   if(completedRide){
    showCompletionExperience(completedRide,rideId,'driver');
    stopDriverLocationSharing();
