@@ -365,5 +365,28 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/walletTransactions/$(topupId))));
       allow delete: if false;
     }
+    match /supportTickets/{ticketId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(["ownerId","subject","message","rideId","status","createdAt"])
+        && request.resource.data.keys().hasOnly(["ownerId","subject","message","rideId","status","createdAt"])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.subject is string && request.resource.data.subject.size() > 0 && request.resource.data.subject.size() <= 100
+        && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 2000
+        && request.resource.data.rideId is string && request.resource.data.rideId.size() <= 150
+        && (request.resource.data.rideId == "" ||
+          (exists(/databases/$(database)/documents/rides/$(request.resource.data.rideId))
+          && (get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.customerId == request.auth.uid ||
+          get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.get("driverId","") == request.auth.uid)))
+        && request.resource.data.status == "pending"
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt"])
+        && request.resource.data.status in ["pending","processing","resolved"]
+        && request.resource.data.reply is string && request.resource.data.reply.size() <= 2000
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
   }
 }
