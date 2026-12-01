@@ -8,6 +8,8 @@ const {
   doc,
   setDoc,
   getDoc,
+  deleteDoc,
+  writeBatch,
   updateDoc,
   runTransaction,
   serverTimestamp
@@ -211,5 +213,42 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertFails(updateDoc(doc(db, "commissionTransactions/old-ride"), {
       commissionMinor: 1
     }));
+    await assertFails(deleteDoc(doc(db, "commissionTransactions/old-ride")));
+  });
+
+  it("rejects initial wallet credit and self approval", async () => {
+    const db = driverDb(customerId);
+    const ref = doc(db, "users/" + customerId);
+    await assertFails(setDoc(ref, {role:"customer", approved:false, walletBalanceMinor:3000}));
+    await assertFails(setDoc(ref, {role:"customer", approved:true}));
+    await assertSucceeds(setDoc(ref, {role:"customer", approved:false, walletBalanceMinor:0}));
+  });
+
+  it("allows an admin to approve a top-up atomically and rejects duplicate ledger creation", async () => {
+    await seed({
+      ["admins/" + adminId]: {role:"admin"},
+      ["users/" + driverId]: {role:"driver", approved:true, walletBalanceMinor:-100},
+      "walletTopups/topup-admin": {driverId, amountMinor:3000, status:"pending"}
+    });
+    const db = driverDb(adminId);
+    const topup = doc(db,"walletTopups/topup-admin");
+    const user = doc(db,"users/" + driverId);
+    const ledger = doc(db,"walletTransactions/topup-admin");
+    const data = {topupId:"topup-admin",driverId,type:"topup",amountMinor:3000,balanceBeforeMinor:-100,balanceAfterMinor:2900,createdAt:serverTimestamp()};
+    const wrong = writeBatch(db);
+    wrong.update(topup,{status:"approved"});
+    wrong.update(user,{walletBalanceMinor:5900});
+    wrong.set(ledger,{...data,amountMinor:6000,balanceAfterMinor:5900});
+    await assertFails(wrong.commit());
+    const batch = writeBatch(db);
+    batch.update(topup,{status:"approved"});
+    batch.update(user,{walletBalanceMinor:2900});
+    batch.set(ledger,data);
+    await assertSucceeds(batch.commit());
+    const repeat = writeBatch(db);
+    repeat.update(user,{walletBalanceMinor:5900});
+    repeat.set(ledger,{...data,balanceBeforeMinor:2900,balanceAfterMinor:5900});
+    await assertFails(repeat.commit());
+    if ((await getDoc(user)).data().walletBalanceMinor !== 2900) throw new Error("Unexpected balance");
   });
 });
