@@ -1,0 +1,285 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "admin";
+    }
+
+    function approvedDriver() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "driver"
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
+    }
+
+    function walletBalanceAfter(uid) {
+      return getAfter(/databases/$(database)/documents/users/$(uid)).data.walletBalanceMinor;
+    }
+
+    match /admins/{adminId} {
+      allow get: if signedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == "customer";
+
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
+
+      function validOwnProfileUpdate() {
+        return signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "email", "driverName", "vehicleType", "driverPhone", "driverPhotoURL",
+            "driverAccepting", "fcmToken", "notificationsEnabled"
+          ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(["driverAccepting"])
+            || request.resource.data.driverAccepting is bool
+          )
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(["fcmToken"])
+            || (request.resource.data.fcmToken is string
+              && request.resource.data.fcmToken.size() > 0
+              && request.resource.data.fcmToken.size() <= 4096)
+          )
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(["notificationsEnabled"])
+            || request.resource.data.notificationsEnabled is bool
+          )
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.approved == resource.data.approved;
+      }
+
+      function validCommissionBalanceUpdate() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let ride = getAfter(/databases/$(database)/documents/rides/$(getAfter(/databases/$(database)/documents/commissionTransactions/$(request.resource.data.lastCommissionRideId)).data.rideId));
+        return signedIn()
+          && request.auth.uid == userId
+          && changed.hasOnly(["walletBalanceMinor"])
+          && changed.hasAny(["walletBalanceMinor"])
+          && request.resource.data.walletBalanceMinor is int
+          && request.resource.data.walletBalanceMinor
+             == resource.data.walletBalanceMinor
+                - getAfter(/databases/$(database)/documents/commissionTransactions/$(request.resource.data.lastCommissionRideId)).data.commissionMinor
+          && false;
+      }
+
+      allow update: if isAdmin() || validOwnProfileUpdate();
+      allow delete: if isAdmin();
+
+      match /ratings/{ratingId} {
+        allow get, list: if signedIn();
+        allow create: if signedIn()
+          && userId == request.resource.data.ratedUserId
+          && ratingId == request.resource.data.rideId
+          && request.resource.data.raterId == request.auth.uid
+          && request.resource.data.stars is int
+          && request.resource.data.stars >= 1
+          && request.resource.data.stars <= 5
+          && request.resource.data.raterRole in ["driver", "passenger"]
+          && request.resource.data.raterName is string
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.keys().hasOnly(["rideId","raterId","ratedUserId","stars","raterRole","raterName","createdAt"])
+          && exists(/databases/$(database)/documents/rides/$(ratingId))
+          && get(/databases/$(database)/documents/rides/$(ratingId)).data.status == "completed"
+          && (
+            (request.resource.data.raterRole == "passenger"
+              && get(/databases/$(database)/documents/rides/$(ratingId)).data.customerId == request.auth.uid
+              && get(/databases/$(database)/documents/rides/$(ratingId)).data.driverId == userId)
+            ||
+            (request.resource.data.raterRole == "driver"
+              && get(/databases/$(database)/documents/rides/$(ratingId)).data.driverId == request.auth.uid
+              && get(/databases/$(database)/documents/rides/$(ratingId)).data.customerId == userId)
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    match /driverApplications/{userId} {
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.status == "pending";
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
+      allow update, delete: if isAdmin();
+    }
+
+    match /rides/{rideId} {
+      allow create: if signedIn()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == "pending"
+        && request.resource.data.distance is number
+        && request.resource.data.price is number;
+
+      allow get, list: if isAdmin()
+        || (signedIn() && (
+          resource.data.customerId == request.auth.uid
+          || (approvedDriver() && (
+            resource.data.status == "pending"
+            || (resource.data.driverId == request.auth.uid
+              && resource.data.status in ["accepted","completed","cancelled"])
+          ))
+        ));
+
+      allow update: if isAdmin()
+        || (
+          approvedDriver()
+          && resource.data.status == "pending"
+          && request.resource.data.status == "accepted"
+          && request.resource.data.driverId == request.auth.uid
+          && request.resource.data.customerId == resource.data.customerId
+          && request.resource.data.driverName is string
+          && request.resource.data.vehicleType is string
+          && request.resource.data.driverPhone is string
+          && request.resource.data.driverPhotoURL is string
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL"
+          ])
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor >= 0
+        )
+        || (
+          approvedDriver()
+          && resource.data.driverId == request.auth.uid
+          && resource.data.status == "accepted"
+          && (!("driverArrived" in resource.data) || resource.data.driverArrived == false)
+          && request.resource.data.status == "accepted"
+          && request.resource.data.driverArrived == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["driverArrived"])
+        )
+        || (
+          approvedDriver()
+          && resource.data.driverId == request.auth.uid
+          && resource.data.status == "accepted"
+          && resource.data.driverArrived == true
+          && (!("rideStarted" in resource.data) || resource.data.rideStarted == false)
+          && request.resource.data.status == "accepted"
+          && request.resource.data.rideStarted == true
+          && request.resource.data.rideStartedAt is timestamp
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["rideStarted","rideStartedAt"])
+        )
+        || (
+          approvedDriver()
+          && resource.data.driverId == request.auth.uid
+          && resource.data.status == "accepted"
+          && resource.data.rideStarted == true
+          && request.resource.data.status == "completed"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+          && existsAfter(/databases/$(database)/documents/commissionTransactions/$(rideId))
+          && getAfter(/databases/$(database)/documents/commissionTransactions/$(rideId)).data.driverId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/commissionTransactions/$(rideId)).data.commissionMinor is int
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor
+             == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor
+                - getAfter(/databases/$(database)/documents/commissionTransactions/$(rideId)).data.commissionMinor
+        )
+        || (
+          approvedDriver()
+          && resource.data.driverId == request.auth.uid
+          && resource.data.status == "accepted"
+          && request.resource.data.status == "accepted"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["driverLocation"])
+          && request.resource.data.driverLocation.lat is number
+          && request.resource.data.driverLocation.lng is number
+          && request.resource.data.driverLocation.updatedAt is number
+        )
+        || (
+          signedIn()
+          && resource.data.customerId == request.auth.uid
+          && resource.data.status == "accepted"
+          && request.resource.data.status == "accepted"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["passengerLocation"])
+          && request.resource.data.passengerLocation.lat is number
+          && request.resource.data.passengerLocation.lng is number
+          && request.resource.data.passengerLocation.updatedAt is number
+        )
+        || (
+          signedIn()
+          && resource.data.customerId == request.auth.uid
+          && resource.data.status == "pending"
+          && request.resource.data.status == "cancelled"
+          && request.resource.data.cancelledBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","cancelledBy"])
+        )
+        || (
+          signedIn()
+          && resource.data.status == "accepted"
+          && request.resource.data.status == "cancelled"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","cancelledBy"])
+          && request.resource.data.cancelledBy == request.auth.uid
+          && (resource.data.customerId == request.auth.uid
+            || (approvedDriver() && resource.data.driverId == request.auth.uid))
+        );
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        function isRideParticipant() {
+          return signedIn()
+            && exists(/databases/$(database)/documents/rides/$(rideId))
+            && (get(/databases/$(database)/documents/rides/$(rideId)).data.customerId == request.auth.uid
+              || get(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid);
+        }
+        allow get, list: if isRideParticipant()
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.status in ["accepted","completed","cancelled"];
+        allow create: if isRideParticipant()
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.status == "accepted"
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.keys().hasOnly(["senderId","text","createdAt"]);
+        allow update, delete: if false;
+      }
+    }
+
+    match /commissionTransactions/{rideId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if approvedDriver()
+        && request.resource.data.rideId == rideId
+        && request.resource.data.driverId == request.auth.uid
+        && request.resource.data.fareMinor is int
+        && request.resource.data.commissionMinor is int
+        && request.resource.data.commissionMinor >= 0
+        && request.resource.data.commissionMinor > request.resource.data.fareMinor / 10 - 0.5
+        && request.resource.data.commissionMinor <= request.resource.data.fareMinor / 10 + 0.5
+        && request.resource.data.rateBasisPoints == 1000
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.balanceAfterMinor is int
+        && request.resource.data.balanceBeforeMinor is int
+        && request.resource.data.balanceAfterMinor == request.resource.data.balanceBeforeMinor - request.resource.data.commissionMinor
+        && request.resource.data.keys().hasOnly([
+          "rideId","driverId","customerId","fareMinor","commissionMinor",
+          "rateBasisPoints","balanceBeforeMinor","balanceAfterMinor","createdAt"
+        ])
+        && getAfter(/databases/$(database)/documents/rides/$(rideId)).data.status == "completed"
+        && getAfter(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor == request.resource.data.balanceAfterMinor
+        && request.resource.data.balanceBeforeMinor
+           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor;
+      allow update, delete: if false;
+    }
+
+    match /walletTopups/{topupId} {
+      allow create: if approvedDriver()
+        && request.resource.data.driverId == request.auth.uid
+        && request.resource.data.amountMinor is int
+        && request.resource.data.amountMinor >= 3000
+        && request.resource.data.status == "pending"
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.keys().hasOnly(["driverId","driverEmail","amountMinor","status","createdAt"]);
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+  }
+}
