@@ -993,7 +993,7 @@ async function reviewWalletTopup(id,approve){
     const userRef=db.collection('users').doc(topup.driverId),userSnap=await tx.get(userRef);
     if(!userSnap.exists)throw new Error('حساب السائق غير موجود.');
     const data=userSnap.data()||{},old=Number.isInteger(data.walletBalanceMinor)?data.walletBalanceMinor:0;
-    tx.set(userRef,{walletBalanceMinor:old+amount},{merge:true});
+    tx.set(userRef,{walletBalanceMinor:old+amount,lastWalletTopupId:id},{merge:true});
     tx.set(db.collection('walletTransactions').doc(id),{
      topupId:id,driverId:topup.driverId,type:'topup',amountMinor:amount,
      balanceBeforeMinor:old,balanceAfterMinor:old+amount,
