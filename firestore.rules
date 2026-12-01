@@ -258,8 +258,10 @@ service cloud.firestore {
     }
 
     match /commissionTransactions/{rideId} {
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow get: if isAdmin()
+        || (approvedDriver() && exists(/databases/$(database)/documents/rides/$(rideId))
+          && get(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid);
+      allow list: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
       allow create: if approvedDriver()
         && request.resource.data.rideId == rideId
         && request.resource.data.driverId == request.auth.uid
@@ -267,8 +269,8 @@ service cloud.firestore {
         && request.resource.data.commissionMinor is int
         && request.resource.data.fareMinor >= 0
         && request.resource.data.commissionMinor >= 0
-        && request.resource.data.commissionMinor > request.resource.data.fareMinor / 10 - 0.5
-        && request.resource.data.commissionMinor <= request.resource.data.fareMinor / 10 + 0.5
+        && request.resource.data.commissionMinor * 10 > request.resource.data.fareMinor - 5
+        && request.resource.data.commissionMinor * 10 <= request.resource.data.fareMinor + 5
         && request.resource.data.fareMinor > get(/databases/$(database)/documents/rides/$(rideId)).data.price * 100 - 0.5
         && request.resource.data.fareMinor <= get(/databases/$(database)/documents/rides/$(rideId)).data.price * 100 + 0.5
         && request.resource.data.rateBasisPoints == 1000
@@ -280,6 +282,8 @@ service cloud.firestore {
           "rideId","driverId","customerId","fareMinor","commissionMinor",
           "rateBasisPoints","balanceBeforeMinor","balanceAfterMinor","createdAt"
         ])
+        && get(/databases/$(database)/documents/rides/$(rideId)).data.status == "accepted"
+        && get(/databases/$(database)/documents/rides/$(rideId)).data.rideStarted == true
         && getAfter(/databases/$(database)/documents/rides/$(rideId)).data.status == "completed"
         && getAfter(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid
         && request.resource.data.customerId == get(/databases/$(database)/documents/rides/$(rideId)).data.customerId
