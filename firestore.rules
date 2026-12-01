@@ -35,7 +35,8 @@ service cloud.firestore {
         && request.resource.data.role == "customer"
         && request.resource.data.get("approved", false) == false
         && request.resource.data.get("walletBalanceMinor", 0) == 0
-        && !("lastCommissionRideId" in request.resource.data);
+        && !("lastCommissionRideId" in request.resource.data)
+        && !("lastWalletTopupId" in request.resource.data);
 
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -87,7 +88,21 @@ service cloud.firestore {
              == oldBalance - getAfter(ledgerPath).data.commissionMinor;
       }
 
-      allow update: if isAdmin() || validOwnProfileUpdate() || validCommissionBalanceUpdate();
+      function validAdminTopup() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let id = request.resource.data.lastWalletTopupId;
+        let ledger = /databases/$(database)/documents/walletTransactions/$(id);
+        return isAdmin()
+          && changed.hasOnly(["walletBalanceMinor","lastWalletTopupId"])
+          && changed.hasAll(["walletBalanceMinor","lastWalletTopupId"])
+          && id is string
+          && !exists(ledger) && existsAfter(ledger)
+          && getAfter(ledger).data.driverId == userId
+          && getAfter(ledger).data.balanceBeforeMinor == resource.data.get("walletBalanceMinor",0)
+          && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
+      }
+      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId"]))
+        || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate();
       allow delete: if isAdmin();
 
       match /ratings/{ratingId} {
@@ -332,7 +347,14 @@ service cloud.firestore {
         && request.resource.data.createdAt is timestamp
         && request.resource.data.keys().hasOnly(["driverId","driverEmail","amountMinor","status","createdAt"]);
       allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        && resource.data.status == "pending"
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedAt","reviewedBy"])
+        && (request.resource.data.status == "rejected"
+          || (request.resource.data.status == "approved"
+            && !exists(/databases/$(database)/documents/walletTransactions/$(topupId))
+            && existsAfter(/databases/$(database)/documents/walletTransactions/$(topupId))));
+      allow delete: if false;
     }
   }
 }
