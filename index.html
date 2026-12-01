@@ -409,10 +409,10 @@ input,select{font-family:inherit}
 .admin-task:active{transform:scale(.98)}.admin-task:after{content:'‹';position:absolute;top:18px;left:14px;color:#b91c65;font-size:22px}.admin-task-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#fce7f3;color:#be185d;font-size:24px}.admin-task-icon svg{width:25px;height:25px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.admin-task strong{font-size:19px;color:#be185d}.admin-task small{font-size:11px;color:#806b79;font-weight:400}.admin-footer{text-align:center;color:#a54b75;letter-spacing:2px;font-size:10px;margin:20px 0}
 </style>
 <div class="panel-head"><button class="circle" onclick="adminBack()">←</button><h2 id="adminPageTitle">لوحة إدارة FERRARI</h2></div>
-<div id="adminTaskHome"><div class="admin-welcome"><small>FERRARI • ADMIN CONTROL CENTER</small><h3>مرحباً بك، الإدارة</h3><p>إدارة عمليات FERRARI من مكان واحد</p></div><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='10' cy='7' r='4'/><path d='M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6'/></svg></span><span>طلبات السائقين</span><small>القبول والرفض</small><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='m5 11 2-6h10l2 6M3 17v-4l2-2h14l2 2v4zM5 17v3m14-3v3M7 14h2m6 0h2'/></svg></span><span>إدارة السائقين</span><small>الاعتماد والإزالة</small><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='9' cy='7' r='4'/><path d='M2 21v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3a6 6 0 0 1 3 5v2'/></svg></span><span>المستخدمون</span><small>إدارة الحسابات</small><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='5' width='18' height='14' rx='3'/><path d='M3 10h18m-5 5h2'/></svg></span><span>تعبئة المحافظ</span><small>طلبات التعبئة</small></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 0 1 16 0Z'/><circle cx='12' cy='9' r='2.5'/></svg></span><span>الرحلات</span><small>متابعة الرحلات</small><strong id="adminRidesCount">—</strong></button></div><div class="admin-footer">FERRARI • ADMINISTRATION</div></div>
+<div id="adminTaskHome"><div class="admin-welcome"><small>FERRARI • ADMIN CONTROL CENTER</small><h3>مرحباً بك، الإدارة</h3><p>إدارة عمليات FERRARI من مكان واحد</p></div><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='10' cy='7' r='4'/><path d='M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6'/></svg></span><span>طلبات السائقين</span><small>القبول والرفض</small><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='m5 11 2-6h10l2 6M3 17v-4l2-2h14l2 2v4zM5 17v3m14-3v3M7 14h2m6 0h2'/></svg></span><span>إدارة السائقين</span><small>الاعتماد والإزالة</small><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='9' cy='7' r='4'/><path d='M2 21v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3a6 6 0 0 1 3 5v2'/></svg></span><span>المستخدمون</span><small>إدارة الحسابات</small><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='5' width='18' height='14' rx='3'/><path d='M3 10h18m-5 5h2'/></svg></span><span>تعبئة المحافظ</span><small>طلبات التعبئة</small></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 0 1 16 0Z'/><circle cx='12' cy='9' r='2.5'/></svg></span><span>الرحلات</span><small>متابعة الرحلات</small><strong id="adminRidesCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('revenue')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V8m5 8V4"/></svg></span><span>الإيرادات والعمولات</span><small>التقارير المالية</small></button></div><div class="admin-footer">FERRARI • ADMINISTRATION</div></div>
 <button class="btn" type="button" onclick="loadAdminDashboard()">تحديث البيانات ↻</button>
 <div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>تعبئة المحافظ</h3><div id="adminWalletTopups"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
-<p id="adminMessage" class="msg" aria-live="polite"></p>
+<div data-admin-task="revenue" hidden><h3>التقارير المالية</h3><button class="btn" type="button" onclick="loadAdminRevenue()">تحديث الإيرادات ↻</button><div id="adminRevenue" aria-live="polite"></div></div><p id="adminMessage" class="msg" aria-live="polite"></p>
 </section>
 <section id="driverApplication" class="panel">
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>التسجيل كسائق</h2></div>
@@ -887,10 +887,37 @@ async function showAdminPanel(){
  await loadAdminDashboard();
 }
 function showAdminTask(key){
- const names={applications:'طلبات السائقين',drivers:'إدارة السائقين',users:'المستخدمون',wallet:'تعبئة المحافظ',rides:'الرحلات'};
+ const names={applications:'طلبات السائقين',drivers:'إدارة السائقين',users:'المستخدمون',wallet:'تعبئة المحافظ',rides:'الرحلات',revenue:'الإيرادات والعمولات'};
  el('adminTaskHome').hidden=!!key;
  el('adminPageTitle').textContent=names[key]||'لوحة إدارة FERRARI';
  document.querySelectorAll('[data-admin-task]').forEach(x=>x.hidden=x.dataset.adminTask!==key);
+ if(key==='revenue')loadAdminRevenue();
+}
+async function loadAdminRevenue(){
+ const box=el('adminRevenue');
+ if(!user||!isAdminUser||!box)return;
+ const uid=user.uid;
+ box.textContent='جارٍ تحميل السجلات المالية...';
+ try{
+  const [ledger,accounts]=await Promise.all([db.collection('commissionTransactions').get({source:'server'}),db.collection('users').get({source:'server'})]);
+  if(!user||user.uid!==uid||!isAdminUser)return;
+  const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Tripoli',year:'numeric',month:'2-digit',day:'2-digit'});
+  const day=d=>{const p=Object.fromEntries(fmt.formatToParts(d).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
+  const today=day(new Date()),month=today.slice(0,7);
+  let total=0,daily=0,monthly=0,credit=0,debt=0,unknown=0;
+  const money=n=>(n/100).toFixed(2)+' د.ل';
+  const rows=ledger.docs.map(d=>d.data());
+  for(const x of rows){
+   const n=x.commissionMinor;if(!Number.isSafeInteger(n)||n<0)throw new Error('سجل عمولة غير صالح');
+   total+=n;
+   if(!x.createdAt||!x.createdAt.toDate){unknown++;continue}
+   const k=day(x.createdAt.toDate());if(k===today)daily+=n;if(k.slice(0,7)===month)monthly+=n;
+  }
+  const names=new Map();
+  accounts.forEach(d=>{const x=d.data();names.set(d.id,x.driverName||x.name||x.email||d.id);const n=x.walletBalanceMinor||0;if(!Number.isSafeInteger(n))throw new Error('رصيد غير صالح');credit+=Math.max(0,n);debt+=Math.max(0,-n)});
+  const cards=[['عمولات اليوم',daily],['عمولات الشهر',monthly],['إجمالي العمولات المسجلة',total],['أرصدة المحافظ الموجبة',credit],['مستحقات على الحسابات',debt],['العمولات المسددة تقديرياً',Math.max(0,total-debt)]];
+  box.innerHTML='<div class="admin-task-grid">'+cards.map(([label,n])=>'<div class="admin-task"><small>'+label+'</small><strong>'+money(n)+'</strong></div>').join('')+'</div><p class="msg">حسب توقيت ليبيا. العمولات المسجلة ليست بالضرورة نقداً محصلاً. المسدد تقديرياً = إجمالي العمولات ناقص الأرصدة السالبة. أرصدة المحافظ ليست إيراداً.</p>'+(unknown?'<p>سجلات بلا تاريخ: '+unknown+'</p>':'')+'<h3>آخر 100 عمولة من '+rows.length+'</h3>'+rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).slice(0,100).map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(names.get(x.driverId)||x.driverId||'—')+'</p><p><b>الرحلة:</b> '+escapeHtml(x.rideId||'—')+'</p><p><b>العمولة:</b> '+money(x.commissionMinor)+'</p><p><b>التاريخ:</b> '+escapeHtml(adminDate(x.createdAt))+'</p></article>').join('');
+ }catch(e){box.textContent='تعذر تحميل الإيرادات: '+e.message;}
 }
 function adminBack(){if(el('adminTaskHome').hidden)showAdminTask(null);else closePanels();}
 async function loadAdminDashboard(){
