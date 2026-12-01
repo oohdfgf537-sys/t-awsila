@@ -392,6 +392,14 @@ input,select{font-family:inherit}
 <section id="driverSettings" class="panel">
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>بيانات السائق</h2></div>
  <p id="driverStatus" class="msg"></p>
+ <div class="admin-record" style="margin:12px 0">
+  <p><b>رصيد محفظتك:</b> <strong id="walletBalanceInfo">0.00 د.ل</strong></p>
+  <p class="rating-hint">عمولة FERRARI هي 10% من قيمة كل رحلة مكتملة.</p>
+  <label>مبلغ التعبئة بالدينار الليبي (الحد الأدنى 30)</label>
+  <input id="walletTopupAmount" type="number" min="30" step="0.01" placeholder="مثال: 30">
+  <button class="btn" type="button" onclick="requestWalletTopup()">إرسال طلب تعبئة</button>
+  <p id="walletTopupMessage" class="msg"></p>
+ </div>
  <label>اسم السائق</label><input id="driverName" placeholder="اكتب اسمك">
  <label>نوع السيارة</label><input id="vehicleType" placeholder="مثال: هيونداي إلنترا">
  <label>رقم الهاتف للتواصل مع الراكب</label><input id="driverPhone" type="tel" placeholder="أدخل رقم هاتفك مع مفتاح الدولة">
@@ -410,6 +418,8 @@ input,select{font-family:inherit}
  <button class="btn" type="button" onclick="loadAdminDashboard()">تحديث بيانات اللوحة ↻</button>
  <div class="admin-section-title"><h3>طلبات التسجيل كسائق</h3></div>
  <div id="adminApplications"><div class="admin-empty">جارٍ تحميل الطلبات...</div></div>
+ <div class="admin-section-title"><h3>طلبات تعبئة المحافظ</h3></div>
+ <div id="adminWalletTopups"><div class="admin-empty">جارٍ تحميل طلبات التعبئة...</div></div>
  <div class="admin-section-title"><h3>المستخدمون والسائقون</h3></div>
  <div id="adminUsers"><div class="admin-empty">جارٍ تحميل المستخدمين...</div></div>
  <div class="admin-section-title"><h3>الرحلات</h3></div>
@@ -838,6 +848,30 @@ function savePlace(type){
  localStorage.setItem(type,JSON.stringify([start.lat,start.lng]));alert('تم حفظ الموقع على هذا الجهاز');
 }
 
+async function updateWalletBalanceUI(){
+ if(!user||!db)return;
+ try{
+  const snap=await db.collection('users').doc(user.uid).get();
+  const minor=snap.exists&&Number.isInteger(snap.data().walletBalanceMinor)?snap.data().walletBalanceMinor:0;
+  if(profile)profile.walletBalanceMinor=minor;
+  const node=el('walletBalanceInfo');
+  if(node)node.textContent=(minor/100).toFixed(2)+' د.ل';
+ }catch(e){console.warn('تعذر تحميل رصيد المحفظة:',e);}
+}
+async function requestWalletTopup(){
+ if(!user||!profile||profile.role!=='driver'||profile.approved!==true){alert('هذه الخدمة للسائقين المعتمدين فقط.');return}
+ const amount=Number(el('walletTopupAmount').value);
+ if(!Number.isFinite(amount)||amount<30){message('walletTopupMessage','الحد الأدنى للتعبئة هو 30 د.ل.');return}
+ const amountMinor=Math.round(amount*100);
+ if(Math.abs(amountMinor-amount*100)>0.000001){message('walletTopupMessage','اكتب المبلغ بحد أقصى منزلتين عشريتين.');return}
+ try{
+  const ref=db.collection('walletTopups').doc();
+  await ref.set({driverId:user.uid,driverEmail:user.email||'',amountMinor,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  el('walletTopupAmount').value='';
+  message('walletTopupMessage','تم إرسال طلب التعبئة للإدارة. انتظر الموافقة قبل اعتبار الرصيد مضافاً.');
+ }catch(e){message('walletTopupMessage','تعذر إرسال طلب التعبئة: '+(e.code||'')+' '+e.message)}
+}
+
 /* بيانات المستخدم */
 async function loadProfile(){
  if(!user||!db)return;
@@ -861,6 +895,7 @@ async function loadProfile(){
   const adminButton=el('adminMenuButton');
   if(adminButton)adminButton.style.display=isAdminUser?'block':'none';
   await updateAccountInfo();
+  await updateWalletBalanceUI();
  }catch(e){
   isAdminUser=false;
   const adminButton=el('adminMenuButton');if(adminButton)adminButton.style.display='none';
@@ -895,11 +930,13 @@ async function loadAdminDashboard(){
   const results=await Promise.all([
    db.collection('driverApplications').limit(100).get(),
    db.collection('users').limit(100).get(),
-   db.collection('rides').limit(100).get()
+   db.collection('rides').limit(100).get(),
+   db.collection('walletTopups').limit(100).get()
   ]);
   const apps=results[0].docs.map(d=>({id:d.id,...(d.data()||{})}));
   const users=results[1].docs.map(d=>({id:d.id,...(d.data()||{})}));
   const rides=results[2].docs.map(d=>({id:d.id,...(d.data()||{})}));
+  const topups=results[3].docs.map(d=>({id:d.id,...(d.data()||{})}));
   const pendingApps=apps.filter(a=>(a.status||'pending')==='pending');
   const approvedDrivers=users.filter(u=>u.role==='driver'&&u.approved===true);
   el('adminUsersCount').textContent=users.length;
@@ -909,6 +946,7 @@ async function loadAdminDashboard(){
   renderAdminApplications(apps);
   renderAdminUsers(users);
   renderAdminRides(rides);
+  renderAdminWalletTopups(topups);
   message('adminMessage','تم تحديث البيانات. يتم عرض أحدث 100 سجل كحد أقصى من كل قسم.');
  }catch(e){
   console.error('Admin dashboard error:',e);
@@ -931,6 +969,44 @@ function renderAdminUsers(items){
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
  box.innerHTML=items.map(u=>'<article class="admin-record"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>النوع:</b> '+escapeHtml(adminStatus(u.role||'customer'))+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.name||'—')+'</p><p><b>اعتماد السائق:</b> '+(u.approved===true?'نعم':'لا')+'</p><p><b>معرّف الحساب:</b> '+escapeHtml(u.id)+'</p></article>').join('');
 }
+function renderAdminWalletTopups(items){
+ const box=el('adminWalletTopups');if(!box)return;
+ const pending=items.filter(x=>(x.status||'pending')==='pending');
+ if(!pending.length){box.innerHTML='<div class="admin-empty">لا توجد طلبات تعبئة معلقة.</div>';return}
+ box.innerHTML=pending.map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(x.driverEmail||x.driverId||'—')+'</p><p><b>المبلغ:</b> '+(Number(x.amountMinor||0)/100).toFixed(2)+' د.ل</p><p><b>الحالة:</b> قيد المراجعة</p><div class="admin-actions"><button class="admin-approve" data-topup-id="'+escapeHtml(x.id)+'" data-decision="approve">موافقة وإضافة الرصيد</button><button class="admin-reject" data-topup-id="'+escapeHtml(x.id)+'" data-decision="reject">رفض</button></div></article>').join('');
+ box.querySelectorAll('[data-topup-id]').forEach(btn=>btn.addEventListener('click',()=>reviewWalletTopup(btn.getAttribute('data-topup-id'),btn.getAttribute('data-decision')==='approve')));
+}
+async function reviewWalletTopup(id,approve){
+ if(!user||!isAdminUser){alert('غير مصرح لك بتنفيذ هذا الإجراء.');return}
+ if(!confirm(approve?'الموافقة على التعبئة وإضافة المبلغ إلى محفظة السائق؟':'رفض طلب التعبئة؟'))return;
+ try{
+  const topupRef=db.collection('walletTopups').doc(id);
+  await db.runTransaction(async tx=>{
+   const topupSnap=await tx.get(topupRef);
+   if(!topupSnap.exists)throw new Error('طلب التعبئة غير موجود.');
+   const topup=topupSnap.data()||{};
+   if(topup.status!=='pending')throw new Error('تمت مراجعة هذا الطلب مسبقاً.');
+   const update={status:approve?'approved':'rejected',reviewedAt:firebase.firestore.FieldValue.serverTimestamp(),reviewedBy:user.uid};
+   if(approve){
+    const amount=Number(topup.amountMinor);
+    if(!Number.isInteger(amount)||amount<3000)throw new Error('مبلغ التعبئة غير صالح.');
+    const userRef=db.collection('users').doc(topup.driverId),userSnap=await tx.get(userRef);
+    if(!userSnap.exists)throw new Error('حساب السائق غير موجود.');
+    const data=userSnap.data()||{},old=Number.isInteger(data.walletBalanceMinor)?data.walletBalanceMinor:0;
+    tx.set(userRef,{walletBalanceMinor:old+amount,lastWalletTopupId:id},{merge:true});
+    tx.set(db.collection('walletTransactions').doc(id),{
+     topupId:id,driverId:topup.driverId,type:'topup',amountMinor:amount,
+     balanceBeforeMinor:old,balanceAfterMinor:old+amount,
+     createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+   }
+   tx.update(topupRef,update);
+  });
+  message('adminMessage',approve?'تمت الموافقة وإضافة الرصيد.':'تم رفض طلب التعبئة.');
+  await loadAdminDashboard();
+ }catch(e){message('adminMessage','تعذرت مراجعة التعبئة: '+(e.code||'')+' '+e.message)}
+}
+
 function renderAdminRides(items){
  const box=el('adminRides');
  if(!items.length){box.innerHTML='<div class="admin-empty">لا توجد رحلات حالياً.</div>';return}
@@ -1407,6 +1483,7 @@ function showDriverSettings(){
  const preview=el('driverPhotoPreview');
  if(selectedDriverPhoto){preview.src=selectedDriverPhoto;preview.style.display='block'}else{preview.removeAttribute('src');preview.style.display='none'}
  el('driverSettings').style.display='block';
+ updateWalletBalanceUI();
 }
 function showDriverPanel(){
  toggleMenu(false);closePanels();
@@ -1663,15 +1740,43 @@ async function startRide(rideId){
 async function completeRide(rideId){
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true){alert('حساب السائق غير معتمد');return}
  try{
-  const ref=db.collection('rides').doc(rideId),snap=await ref.get();
-  if(!snap.exists||snap.data().driverId!==user.uid||snap.data().status!=='accepted'||snap.data().rideStarted!==true){
-   alert('لا يمكن إنهاء الرحلة قبل بدء الرحلة.');return;
+  const rideRef=db.collection('rides').doc(rideId);
+  const userRef=db.collection('users').doc(user.uid);
+  const ledgerRef=db.collection('commissionTransactions').doc(rideId);
+  let completedRide=null,commissionMinor=0,newBalance=0,alreadySettled=false;
+  await db.runTransaction(async tx=>{
+   const rideSnap=await tx.get(rideRef);
+   const userSnap=await tx.get(userRef);
+   const ledgerSnap=await tx.get(ledgerRef);
+   if(!rideSnap.exists)throw new Error('الرحلة غير موجودة.');
+   const ride=rideSnap.data()||{};
+   if(ride.status==='completed'&&ledgerSnap.exists){alreadySettled=true;completedRide=ride;commissionMinor=Number(ledgerSnap.data().commissionMinor||0);newBalance=userSnap.exists&&Number.isInteger(userSnap.data().walletBalanceMinor)?userSnap.data().walletBalanceMinor:0;return;}
+   if(ride.driverId!==user.uid||ride.status!=='accepted'||ride.rideStarted!==true)throw new Error('لا يمكن إنهاء الرحلة قبل بدء الرحلة.');
+   if(ledgerSnap.exists)throw new Error('يوجد سجل عمولة سابق لهذه الرحلة؛ أوقفنا العملية منعاً للخصم المكرر.');
+   const fare=Number(ride.price);
+   if(!Number.isFinite(fare)||fare<0)throw new Error('قيمة الرحلة غير صالحة.');
+   const fareMinor=Math.round(fare*100);
+   commissionMinor=Math.round(fareMinor/10);
+   const walletData=userSnap.exists?(userSnap.data()||{}):{};
+   const oldBalance=Number.isInteger(walletData.walletBalanceMinor)?walletData.walletBalanceMinor:0;
+   newBalance=oldBalance-commissionMinor;
+   completedRide=ride;
+   tx.update(rideRef,{status:'completed'});
+   tx.set(userRef,{walletBalanceMinor:newBalance,lastCommissionRideId:rideId},{merge:true});
+   tx.set(ledgerRef,{
+    rideId,driverId:user.uid,customerId:ride.customerId||'',fareMinor,commissionMinor,
+    rateBasisPoints:1000,balanceBeforeMinor:oldBalance,balanceAfterMinor:newBalance,
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()
+   });
+  });
+  await updateWalletBalanceUI();
+  if(alreadySettled){alert('هذه الرحلة مكتملة مسبقاً، وتم تسجيل العمولة مرة واحدة. رصيدك الحالي: '+(newBalance/100).toFixed(2)+' د.ل.');return;}
+  if(completedRide){
+   showCompletionExperience(completedRide,rideId,'driver');
+   stopDriverLocationSharing();
+   if(passengerLiveMarker&&map){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
   }
-  await ref.update({status:'completed'});
-  showCompletionExperience(snap.data(),rideId,'driver');
-  stopDriverLocationSharing();
-  if(passengerLiveMarker&&map){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
-  alert('تم إنهاء الرحلة بنجاح.');
+  alert('تم إنهاء الرحلة. عمولة FERRARI: '+(commissionMinor/100).toFixed(2)+' د.ل. رصيدك الحالي: '+(newBalance/100).toFixed(2)+' د.ل.');
  }catch(e){alert('تعذر إنهاء الرحلة: '+(e.code||'')+' — '+e.message)}
 }
 
@@ -1683,11 +1788,18 @@ async function acceptRide(rideId){
  try{
   const phone=el('driverPhone')?.value.trim()||localStorage.getItem('ferrariDriverPhone')||profile.driverPhone||'';
   const photo=selectedDriverPhoto||localStorage.getItem('ferrariDriverPhoto')||profile.driverPhotoURL||'';
-  await db.collection('rides').doc(rideId).update({
-   status:'accepted',driverId:user.uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo
+  const rideRef=db.collection('rides').doc(rideId),userRef=db.collection('users').doc(user.uid);
+  await db.runTransaction(async tx=>{
+   const rideSnap=await tx.get(rideRef),userSnap=await tx.get(userRef);
+   if(!rideSnap.exists||rideSnap.data().status!=='pending')throw new Error('لم تعد هذه الرحلة متاحة للقبول.');
+   const userData=userSnap.exists?(userSnap.data()||{}):{};
+   const balance=Number.isInteger(userData.walletBalanceMinor)?userData.walletBalanceMinor:0;
+   if(balance<0)throw new Error('رصيد محفظتك سالب. اشحن المحفظة أولاً حتى تتمكن من قبول رحلات جديدة.');
+   tx.update(rideRef,{status:'accepted',driverId:user.uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo});
+   tx.set(userRef,{driverAccepting:false},{merge:true});
   });
   driverAccepting=false;profile.driverAccepting=false;updateDriverAvailabilityButton();
-  try{await db.collection('users').doc(user.uid).set({driverAccepting:false},{merge:true})}catch(stateError){console.warn('تعذر إيقاف استقبال الطلبات بعد القبول:',stateError)}
+  await updateWalletBalanceUI();
   startDriverLocationSharing(rideId);
   dismissDriverAlert();
   showLiveMap();

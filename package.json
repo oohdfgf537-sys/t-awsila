@@ -1,0 +1,19 @@
+{
+  "name": "ferrari-firestore-rules-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local Firestore rules tests for the FERRARI wallet and commission feature",
+  "scripts": {
+    "test": "mocha --timeout 15000 tests/firestore.rules.test.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0",
+    "mocha": "12.0.3"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.7",
+    "glob": "15.0.0",
+    "minimatch": "11.0.10"
+  }
+}
