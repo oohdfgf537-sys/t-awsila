@@ -284,6 +284,33 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+ 
+    match /walletTransactions/{transactionId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.topupId == transactionId
+        && request.resource.data.type == "topup"
+        && request.resource.data.driverId is string
+        && request.resource.data.amountMinor is int
+        && request.resource.data.amountMinor >= 3000
+        && request.resource.data.balanceBeforeMinor is int
+        && request.resource.data.balanceAfterMinor is int
+        && request.resource.data.balanceAfterMinor
+           == request.resource.data.balanceBeforeMinor + request.resource.data.amountMinor
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.keys().hasOnly([
+          "topupId","driverId","type","amountMinor","balanceBeforeMinor","balanceAfterMinor","createdAt"
+        ])
+        && getAfter(/databases/$(database)/documents/walletTopups/$(transactionId)).data.status == "approved"
+        && getAfter(/databases/$(database)/documents/walletTopups/$(transactionId)).data.driverId == request.resource.data.driverId
+        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor
+           == request.resource.data.balanceAfterMinor
+        && request.resource.data.balanceBeforeMinor
+           == (("walletBalanceMinor" in get(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data)
+             ? get(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor : 0);
+      allow update, delete: if false;
+    }
+
     match /walletTopups/{topupId} {
       allow create: if approvedDriver()
         && request.resource.data.driverId == request.auth.uid
