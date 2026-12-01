@@ -1756,8 +1756,8 @@ async function completeRide(rideId){
    newBalance=oldBalance-commissionMinor;
    completedRide=ride;
    tx.update(rideRef,{status:'completed'});
-   tx.set(userRef,{walletBalanceMinor:newBalance},{merge:true});
-   tx.create(ledgerRef,{
+   tx.set(userRef,{walletBalanceMinor:newBalance,lastCommissionRideId:rideId},{merge:true});
+   tx.set(ledgerRef,{
     rideId,driverId:user.uid,customerId:ride.customerId||'',fareMinor,commissionMinor,
     rateBasisPoints:1000,balanceBeforeMinor:oldBalance,balanceAfterMinor:newBalance,
     createdAt:firebase.firestore.FieldValue.serverTimestamp()
