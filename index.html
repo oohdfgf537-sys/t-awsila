@@ -288,7 +288,7 @@ input,select{font-family:inherit}
   <div id="driverRideAlertDetails">وصل طلب جديد.</div>
   <div class="alert-actions">
    <button id="driverRideAccept" type="button">قبول الرحلة</button>
-   <button class="secondary" type="button" onclick="dismissDriverAlert()">إغلاق</button>
+   <button class="secondary" type="button" onclick="declineRide(activeDriverAlertRideId)">رفض الرحلة</button>
   </div>
  </div>
  <aside id="menu">
@@ -1498,7 +1498,7 @@ function bindFerrariAudioUnlock(){
 }
 bindFerrariAudioUnlock();
 function notifyDriverNewRide(rideId,r){
- if(!driverAccepting)return;
+ if(!driverAccepting||isDeclinedRide(rideId))return;
  activeDriverAlertRideId=rideId;
  el('driverRideAlertDetails').innerHTML='<p><b>من:</b> '+escapeHtml(r.pickupName||r.pickup||'غير محدد')+'</p><p><b>إلى:</b> '+escapeHtml(r.destinationName||r.destination||'غير محدد')+'</p><p><b>السعر:</b> '+Number(r.price||0).toFixed(2)+' د.ل</p>';
  el('driverRideAlert').classList.add('visible');
@@ -1507,6 +1507,15 @@ function notifyDriverNewRide(rideId,r){
  if('Notification' in window&&Notification.permission==='granted'){
   try{new Notification('رحلة جديدة في فيراري',{body:(r.pickupName||'موقع الانطلاق')+' ← '+(r.destinationName||'الوجهة'),tag:'ferrari-'+rideId})}catch(e){}
  }
+}
+const declinedRideMemory=new Set();
+function declinedRideKey(id){return 'ferrari-declined:'+user.uid+':'+id}
+function isDeclinedRide(id){if(!user)return false;const k=declinedRideKey(id);try{return declinedRideMemory.has(k)||localStorage.getItem(k)==='1'}catch(e){return declinedRideMemory.has(k)}}
+function declineRide(id){
+ if(!id||!user||profile?.role!=='driver'||profile.approved!==true)return;
+ const k=declinedRideKey(id);declinedRideMemory.add(k);try{localStorage.setItem(k,'1')}catch(e){}
+ if(activeDriverAlertRideId===id)dismissDriverAlert();
+ loadPendingRides();
 }
 function dismissDriverAlert(){el('driverRideAlert').classList.remove('visible');activeDriverAlertRideId=null}
 function createDriverCarIcon(heading){
@@ -1797,8 +1806,10 @@ function loadPendingRides(){
  driverListener=db.collection('rides').where('status','==','pending').onSnapshot(snapshot=>{
   box.innerHTML='';
   if(!driverAccepting){box.innerHTML='<p>أوقف استقبال الرحلات حالياً. فعّل الزر أسفل الخريطة لتصلك الطلبات.</p>';pendingFirstSnapshot=false;pendingRideIds=new Set();dismissDriverAlert();return}
-  if(snapshot.empty){box.innerHTML='<p>لا توجد رحلات متاحة حالياً.</p>';pendingFirstSnapshot=false;return}
+  if(activeDriverAlertRideId&&!snapshot.docs.some(d=>d.id===activeDriverAlertRideId&&!isDeclinedRide(d.id)))dismissDriverAlert();
+  if(snapshot.empty||snapshot.docs.every(d=>isDeclinedRide(d.id))){box.innerHTML='<p>لا توجد رحلات متاحة حالياً.</p>';pendingFirstSnapshot=false;return}
   snapshot.forEach(doc=>{
+   if(isDeclinedRide(doc.id))return;
    const r=doc.data(),card=document.createElement('div');card.className='card';
    card.innerHTML=
     '<p><b>من:</b> '+escapeHtml(r.pickupName||r.pickup)+'</p>'+
@@ -1807,7 +1818,8 @@ function loadPendingRides(){
     '<p><b>المسافة:</b> '+Number(r.distance||0).toFixed(2)+' كم</p>'+
     '<p><b>السعر:</b> '+Number(r.price||0).toFixed(2)+' د.ل</p>'+
     '<button class="small-btn">قبول الرحلة</button>';
-   card.querySelector('button').addEventListener('click',()=>acceptRide(doc.id));box.appendChild(card);
+   card.querySelector('button').addEventListener('click',()=>acceptRide(doc.id));
+   const decline=document.createElement('button');decline.type='button';decline.className='secondary';decline.textContent='رفض الرحلة';decline.onclick=()=>declineRide(doc.id);card.appendChild(decline);box.appendChild(card);
    if(!pendingFirstSnapshot&&!pendingRideIds.has(doc.id))notifyDriverNewRide(doc.id,r);
    pendingRideIds.add(doc.id);
   });
@@ -1953,6 +1965,7 @@ async function completeRide(rideId){
 }
 
 async function acceptRide(rideId){
+ if(isDeclinedRide(rideId)){alert('سبق أن رفضت هذه الرحلة.');return}
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true){alert('حساب السائق غير معتمد');return}
  if(!driverAccepting){alert('فعّل استقبال الرحلات أولاً.');return}
  const name=el('driverName').value.trim()||localStorage.getItem('ferrariDriverName')||'سائق فيراري';
