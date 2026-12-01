@@ -142,13 +142,22 @@ service cloud.firestore {
     }
 
     match /rides/{rideId} {
+      function validFare() {
+        let d = request.resource.data;
+        let multiplier = d.carType == "comfort" ? 1.25 : (d.carType == "family" ? 1.5 : 1.0);
+        let expected = (5.0 + d.distance * 1.5) * multiplier;
+        return d.carType in ["standard","comfort","family"]
+          && d.price >= expected - 0.005001
+          && d.price <= expected + 0.005001;
+      }
       allow create: if signedIn()
         && request.resource.data.customerId == request.auth.uid
         && request.resource.data.status == "pending"
         && request.resource.data.distance is number
         && request.resource.data.distance >= 0
         && request.resource.data.price is number
-        && request.resource.data.price >= 0;
+        && request.resource.data.price >= 0
+        && validFare();
 
       allow get, list: if isAdmin()
         || (signedIn() && (
