@@ -77,6 +77,8 @@ service cloud.firestore {
           && getAfter(ridePath).data.status == "completed"
           && getAfter(ridePath).data.driverId == request.auth.uid
           && getAfter(ledgerPath).data.driverId == request.auth.uid
+          && getAfter(ledgerPath).data.balanceBeforeMinor == oldBalance
+          && getAfter(ledgerPath).data.balanceAfterMinor == request.resource.data.walletBalanceMinor
           && request.resource.data.walletBalanceMinor
              == oldBalance - getAfter(ledgerPath).data.commissionMinor;
       }
