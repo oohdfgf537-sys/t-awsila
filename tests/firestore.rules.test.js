@@ -1,0 +1,215 @@
+const fs = require("node:fs");
+const {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails
+} = require("@firebase/rules-unit-testing");
+const {
+  doc,
+  setDoc,
+  getDoc,
+  updateDoc,
+  runTransaction,
+  serverTimestamp
+} = require("firebase/firestore");
+
+const PROJECT_ID = "demo-ferrari-wallet-tests";
+let testEnv;
+
+const driverId = "driver-1";
+const customerId = "customer-1";
+const adminId = "admin-1";
+
+async function seed(dataByPath) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [path, data] of Object.entries(dataByPath)) {
+      await setDoc(doc(db, path), data);
+    }
+  });
+}
+
+function driverDb(uid = driverId) {
+  return testEnv.authenticatedContext(uid).firestore();
+}
+
+describe("FERRARI Firestore wallet and commission rules", function () {
+  this.timeout(20000);
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: fs.readFileSync("firestore.rules", "utf8")
+      }
+    });
+  });
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  after(async () => {
+    if (testEnv) await testEnv.cleanup();
+  });
+
+  it("allows an approved driver to request a top-up of 30 LYD", async () => {
+    await seed({
+      [`users/${driverId}`]: { role: "driver", approved: true, walletBalanceMinor: 0 }
+    });
+
+    const db = driverDb();
+    await assertSucceeds(setDoc(doc(db, "walletTopups/topup-30"), {
+      driverId,
+      driverEmail: "driver@example.test",
+      amountMinor: 3000,
+      status: "pending",
+      createdAt: serverTimestamp()
+    }));
+  });
+
+  it("rejects a top-up below 30 LYD", async () => {
+    await seed({
+      [`users/${driverId}`]: { role: "driver", approved: true, walletBalanceMinor: 0 }
+    });
+
+    const db = driverDb();
+    await assertFails(setDoc(doc(db, "walletTopups/topup-small"), {
+      driverId,
+      driverEmail: "driver@example.test",
+      amountMinor: 2999,
+      status: "pending",
+      createdAt: serverTimestamp()
+    }));
+  });
+
+  it("rejects top-up requests from a user who is not an approved driver", async () => {
+    await seed({
+      [`users/${customerId}`]: { role: "customer", approved: false }
+    });
+
+    const db = driverDb(customerId);
+    await assertFails(setDoc(doc(db, "walletTopups/customer-topup"), {
+      driverId: customerId,
+      driverEmail: "customer@example.test",
+      amountMinor: 3000,
+      status: "pending",
+      createdAt: serverTimestamp()
+    }));
+  });
+
+  it("allows the driver to read their own top-up but not another driver's", async () => {
+    await seed({
+      [`users/${driverId}`]: { role: "driver", approved: true },
+      [`walletTopups/own`]: { driverId, amountMinor: 3000, status: "pending" },
+      [`walletTopups/other`]: { driverId: "driver-2", amountMinor: 3000, status: "pending" }
+    });
+
+    const db = driverDb();
+    await assertSucceeds(getDoc(doc(db, "walletTopups/own")));
+    await assertFails(getDoc(doc(db, "walletTopups/other")));
+  });
+
+  it("atomically completes a ride and deducts exactly 10% commission once", async () => {
+    await seed({
+      [`users/${driverId}`]: {
+        role: "driver",
+        approved: true,
+        walletBalanceMinor: 1000
+      },
+      "rides/ride-1": {
+        customerId,
+        driverId,
+        status: "accepted",
+        rideStarted: true,
+        price: 20
+      }
+    });
+
+    const db = driverDb();
+    const rideRef = doc(db, "rides/ride-1");
+    const userRef = doc(db, `users/${driverId}`);
+    const ledgerRef = doc(db, "commissionTransactions/ride-1");
+
+    await assertSucceeds(runTransaction(db, async (tx) => {
+      const rideSnap = await tx.get(rideRef);
+      const userSnap = await tx.get(userRef);
+      if (!rideSnap.exists() || !userSnap.exists()) throw new Error("Seed data missing");
+
+      const balanceBeforeMinor = userSnap.data().walletBalanceMinor;
+      const fareMinor = Math.round(rideSnap.data().price * 100);
+      const commissionMinor = Math.round(fareMinor / 10);
+      const balanceAfterMinor = balanceBeforeMinor - commissionMinor;
+
+      tx.update(rideRef, { status: "completed" });
+      tx.update(userRef, {
+        walletBalanceMinor: balanceAfterMinor,
+        lastCommissionRideId: "ride-1"
+      });
+      tx.set(ledgerRef, {
+        rideId: "ride-1",
+        driverId,
+        customerId,
+        fareMinor,
+        commissionMinor,
+        rateBasisPoints: 1000,
+        balanceBeforeMinor,
+        balanceAfterMinor,
+        createdAt: serverTimestamp()
+      });
+    }));
+
+    const result = await getDoc(userRef);
+    if (result.data().walletBalanceMinor !== 800) {
+      throw new Error("Expected wallet balance to be 800 minor units");
+    }
+
+    await assertFails(updateDoc(userRef, {
+      walletBalanceMinor: 600,
+      lastCommissionRideId: "ride-1"
+    }));
+  });
+
+  it("blocks a driver with a negative wallet balance from accepting a ride", async () => {
+    await seed({
+      [`users/${driverId}`]: {
+        role: "driver",
+        approved: true,
+        walletBalanceMinor: -1
+      },
+      "rides/ride-pending": {
+        customerId,
+        status: "pending",
+        distance: 2,
+        price: 10
+      }
+    });
+
+    const db = driverDb();
+    await assertFails(updateDoc(doc(db, "rides/ride-pending"), {
+      status: "accepted",
+      driverId,
+      driverName: "Test Driver",
+      vehicleType: "economical",
+      driverPhone: "000000000",
+      driverPhotoURL: ""
+    }));
+  });
+
+  it("does not allow a driver to edit or delete a commission ledger entry", async () => {
+    await seed({
+      [`users/${driverId}`]: { role: "driver", approved: true },
+      "commissionTransactions/old-ride": {
+        driverId,
+        rideId: "old-ride",
+        fareMinor: 1000,
+        commissionMinor: 100
+      }
+    });
+
+    const db = driverDb();
+    await assertFails(updateDoc(doc(db, "commissionTransactions/old-ride"), {
+      commissionMinor: 1
+    }));
+  });
+});
