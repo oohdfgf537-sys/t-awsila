@@ -410,6 +410,8 @@ input,select{font-family:inherit}
  <button class="btn" type="button" onclick="loadAdminDashboard()">تحديث بيانات اللوحة ↻</button>
  <div class="admin-section-title"><h3>طلبات التسجيل كسائق</h3></div>
  <div id="adminApplications"><div class="admin-empty">جارٍ تحميل الطلبات...</div></div>
+ <div class="admin-section-title"><h3>طلبات تعبئة المحافظ</h3></div>
+ <div id="adminWalletTopups"><div class="admin-empty">جارٍ تحميل طلبات التعبئة...</div></div>
  <div class="admin-section-title"><h3>المستخدمون والسائقون</h3></div>
  <div id="adminUsers"><div class="admin-empty">جارٍ تحميل المستخدمين...</div></div>
  <div class="admin-section-title"><h3>الرحلات</h3></div>
@@ -896,11 +898,13 @@ async function loadAdminDashboard(){
   const results=await Promise.all([
    db.collection('driverApplications').limit(100).get(),
    db.collection('users').limit(100).get(),
-   db.collection('rides').limit(100).get()
+   db.collection('rides').limit(100).get(),
+   db.collection('walletTopups').limit(100).get()
   ]);
   const apps=results[0].docs.map(d=>({id:d.id,...(d.data()||{})}));
   const users=results[1].docs.map(d=>({id:d.id,...(d.data()||{})}));
   const rides=results[2].docs.map(d=>({id:d.id,...(d.data()||{})}));
+  const topups=results[3].docs.map(d=>({id:d.id,...(d.data()||{})}));
   const pendingApps=apps.filter(a=>(a.status||'pending')==='pending');
   const approvedDrivers=users.filter(u=>u.role==='driver'&&u.approved===true);
   el('adminUsersCount').textContent=users.length;
@@ -910,6 +914,7 @@ async function loadAdminDashboard(){
   renderAdminApplications(apps);
   renderAdminUsers(users);
   renderAdminRides(rides);
+  renderAdminWalletTopups(topups);
   message('adminMessage','تم تحديث البيانات. يتم عرض أحدث 100 سجل كحد أقصى من كل قسم.');
  }catch(e){
   console.error('Admin dashboard error:',e);
@@ -932,6 +937,39 @@ function renderAdminUsers(items){
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
  box.innerHTML=items.map(u=>'<article class="admin-record"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>النوع:</b> '+escapeHtml(adminStatus(u.role||'customer'))+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.name||'—')+'</p><p><b>اعتماد السائق:</b> '+(u.approved===true?'نعم':'لا')+'</p><p><b>معرّف الحساب:</b> '+escapeHtml(u.id)+'</p></article>').join('');
 }
+function renderAdminWalletTopups(items){
+ const box=el('adminWalletTopups');if(!box)return;
+ const pending=items.filter(x=>(x.status||'pending')==='pending');
+ if(!pending.length){box.innerHTML='<div class="admin-empty">لا توجد طلبات تعبئة معلقة.</div>';return}
+ box.innerHTML=pending.map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(x.driverEmail||x.driverId||'—')+'</p><p><b>المبلغ:</b> '+(Number(x.amountMinor||0)/100).toFixed(2)+' د.ل</p><p><b>الحالة:</b> قيد المراجعة</p><div class="admin-actions"><button class="admin-approve" data-topup-id="'+escapeHtml(x.id)+'" data-decision="approve">موافقة وإضافة الرصيد</button><button class="admin-reject" data-topup-id="'+escapeHtml(x.id)+'" data-decision="reject">رفض</button></div></article>').join('');
+ box.querySelectorAll('[data-topup-id]').forEach(btn=>btn.addEventListener('click',()=>reviewWalletTopup(btn.getAttribute('data-topup-id'),btn.getAttribute('data-decision')==='approve')));
+}
+async function reviewWalletTopup(id,approve){
+ if(!user||!isAdminUser){alert('غير مصرح لك بتنفيذ هذا الإجراء.');return}
+ if(!confirm(approve?'الموافقة على التعبئة وإضافة المبلغ إلى محفظة السائق؟':'رفض طلب التعبئة؟'))return;
+ try{
+  const topupRef=db.collection('walletTopups').doc(id);
+  await db.runTransaction(async tx=>{
+   const topupSnap=await tx.get(topupRef);
+   if(!topupSnap.exists)throw new Error('طلب التعبئة غير موجود.');
+   const topup=topupSnap.data()||{};
+   if(topup.status!=='pending')throw new Error('تمت مراجعة هذا الطلب مسبقاً.');
+   const update={status:approve?'approved':'rejected',reviewedAt:firebase.firestore.FieldValue.serverTimestamp(),reviewedBy:user.uid};
+   if(approve){
+    const amount=Number(topup.amountMinor);
+    if(!Number.isInteger(amount)||amount<3000)throw new Error('مبلغ التعبئة غير صالح.');
+    const userRef=db.collection('users').doc(topup.driverId),userSnap=await tx.get(userRef);
+    if(!userSnap.exists)throw new Error('حساب السائق غير موجود.');
+    const data=userSnap.data()||{},old=Number.isInteger(data.walletBalanceMinor)?data.walletBalanceMinor:0;
+    tx.set(userRef,{walletBalanceMinor:old+amount},{merge:true});
+   }
+   tx.update(topupRef,update);
+  });
+  message('adminMessage',approve?'تمت الموافقة وإضافة الرصيد.':'تم رفض طلب التعبئة.');
+  await loadAdminDashboard();
+ }catch(e){message('adminMessage','تعذرت مراجعة التعبئة: '+(e.code||'')+' '+e.message)}
+}
+
 function renderAdminRides(items){
  const box=el('adminRides');
  if(!items.length){box.innerHTML='<div class="admin-empty">لا توجد رحلات حالياً.</div>';return}
