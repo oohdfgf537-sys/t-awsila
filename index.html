@@ -935,7 +935,30 @@ function renderAdminApplications(items){
 function renderAdminUsers(items){
  const box=el('adminUsers');
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
- box.innerHTML=items.map(u=>'<article class="admin-record"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>النوع:</b> '+escapeHtml(adminStatus(u.role||'customer'))+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.name||'—')+'</p><p><b>اعتماد السائق:</b> '+(u.approved===true?'نعم':'لا')+'</p><p><b>معرّف الحساب:</b> '+escapeHtml(u.id)+'</p></article>').join('');
+ box.innerHTML=items.map(u=>{
+  const approved=u.role==='driver'&&u.approved===true;
+  const action=u.id!==user.uid&&u.role!=='admin'?'<div class="admin-actions"><button class="'+(approved?'admin-reject':'admin-approve')+'" data-driver-uid="'+escapeHtml(u.id)+'" data-driver-approve="'+(approved?'0':'1')+'">'+(approved?'إزالة اعتماد السائق':'اعتماد كسائق')+'</button></div>':'';
+  return '<article class="admin-record"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>النوع:</b> '+escapeHtml(adminStatus(u.role||'customer'))+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.name||'—')+'</p><p><b>اعتماد السائق:</b> '+(approved?'نعم':'لا')+'</p><p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+action+'</article>';
+ }).join('');
+ box.querySelectorAll('[data-driver-uid]').forEach(b=>b.addEventListener('click',()=>setDriverApproval(b.dataset.driverUid,b.dataset.driverApprove==='1')));
+}
+async function setDriverApproval(uid,approve){
+ if(!user||!isAdminUser||uid===user.uid)return;
+ if(!confirm(approve?'اعتماد هذا المستخدم كسائق؟':'إزالة اعتماد السائق مع حفظ حسابه ورصيده؟'))return;
+ try{
+  if(!approve){
+   const active=await db.collection('rides').where('driverId','==',uid).where('status','==','accepted').limit(1).get();
+   if(!active.empty)throw new Error('يجب إنهاء الرحلة الحالية قبل إزالة الاعتماد.');
+  }
+  const ref=db.collection('users').doc(uid);
+  await db.runTransaction(async tx=>{
+   const snap=await tx.get(ref);
+   if(!snap.exists||snap.data().role==='admin')throw new Error('الحساب غير متاح للتعديل.');
+   tx.update(ref,{role:approve?'driver':'customer',approved:approve,driverAccepting:false});
+  });
+  await loadAdminDashboard();
+  message('adminMessage',approve?'تم اعتماد السائق.':'تمت إزالة الاعتماد مع حفظ الحساب والرصيد.');
+ }catch(e){message('adminMessage','تعذر تعديل الاعتماد: '+e.message);}
 }
 function renderAdminWalletTopups(items){
  const box=el('adminWalletTopups');if(!box)return;
