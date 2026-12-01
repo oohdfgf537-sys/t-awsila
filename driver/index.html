@@ -303,7 +303,7 @@ input,select{font-family:inherit}
   <button class="menuitem" onclick="showDriverPanel()">🗺️ خريطة السائق</button>
   <button class="menuitem" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
-  <button class="menuitem" onclick="logout()">تسجيل الخروج</button>
+  <button class="menuitem" onclick="showSupport()">الدعم والشكاوى</button><button class="menuitem" onclick="logout()">تسجيل الخروج</button>
  </aside>
 
  <div class="sheet" id="customerSheet">
@@ -408,7 +408,7 @@ input,select{font-family:inherit}
  <label>صورة السائق</label><input id="driverPhotoFile" type="file" accept="image/*" onchange="previewDriverPhoto(event)"><img id="driverPhotoPreview" alt="صورة السائق">
  <button class="btn" onclick="saveDriverInfo()">حفظ بياناتي</button>
 </section>
-<section id="adminPanel" class="panel">
+<section id="supportPanel" class="panel"><h2>الدعم والشكاوى</h2><button type="button" onclick="closePanels()">رجوع</button><form id="supportForm" onsubmit="sendSupport(event)"><input id="supportSubject" placeholder="عنوان الشكوى" maxlength="100" required><textarea id="supportMessage" placeholder="تفاصيل الشكوى" maxlength="2000" required></textarea><input id="supportRide" placeholder="معرف الرحلة (اختياري)" maxlength="150"><button class="btn" type="submit">إرسال الشكوى</button></form><p id="supportNotice" role="status"></p><div id="supportList"></div></section><section id="adminPanel" class="panel">
 <style>
 #adminPanel [hidden]{display:none!important}
 #adminPanel{background:linear-gradient(150deg,#fff,#fff3f8);color:#382333}
@@ -770,7 +770,7 @@ function showLogin(mode='login'){
  openApp();closePanels();toggleMenu(false);el('login').style.display='block';setAuthMode(mode);
 }
 function closeLogin(){el('login').style.display='none'}
-function closePanels(){['login','myRides','driverPanel','driverSettings','driverApplication','adminPanel'].forEach(id=>{const node=el(id);if(node)node.style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
+function closePanels(){['login','myRides','driverPanel','driverSettings','driverApplication','supportPanel','adminPanel'].forEach(id=>{const node=el(id);if(node)node.style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
 function setAuthMode(mode){
  authMode=mode;const isRegister=mode==='register';
  el('authTitle').textContent=isRegister?'إنشاء حساب جديد':'تسجيل الدخول';
@@ -952,6 +952,33 @@ async function loadAdminRevenue(){
   const cards=[['عمولات اليوم',daily],['عمولات الشهر',monthly],['إجمالي العمولات المسجلة',total],['أرصدة المحافظ الموجبة',credit],['مستحقات على الحسابات',debt],['العمولات المسددة تقديرياً',Math.max(0,total-debt)]];
   box.innerHTML='<div class="admin-task-grid">'+cards.map(([label,n])=>'<div class="admin-task"><small>'+label+'</small><strong>'+money(n)+'</strong></div>').join('')+'</div><p class="msg">حسب توقيت ليبيا. العمولات المسجلة ليست بالضرورة نقداً محصلاً. المسدد تقديرياً = إجمالي العمولات ناقص الأرصدة السالبة. أرصدة المحافظ ليست إيراداً.</p>'+(unknown?'<p>سجلات بلا تاريخ: '+unknown+'</p>':'')+'<h3>آخر 100 عمولة من '+rows.length+'</h3>'+rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).slice(0,100).map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(names.get(x.driverId)||x.driverId||'—')+'</p><p><b>الرحلة:</b> '+escapeHtml(x.rideId||'—')+'</p><p><b>العمولة:</b> '+money(x.commissionMinor)+'</p><p><b>التاريخ:</b> '+escapeHtml(adminDate(x.createdAt))+'</p></article>').join('');
  }catch(e){box.textContent='تعذر تحميل الإيرادات: '+e.message;}
+}
+async function showSupport(){
+ if(!user){showLogin('login');return}if(isAdminUser)return;
+ toggleMenu(false);closePanels();el('supportPanel').style.display='block';await loadSupport(false);
+}
+async function sendSupport(event){
+ event.preventDefault();if(!user||isAdminUser)return;
+ const form=el('supportForm'),btn=form.querySelector('button'),uid=user.uid;
+ const subject=el('supportSubject').value.trim(),message=el('supportMessage').value.trim(),rideId=el('supportRide').value.trim();
+ if(!subject||!message)return;
+ btn.disabled=true;try{await db.collection('supportTickets').add({ownerId:uid,subject,message,rideId,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(!user||user.uid!==uid)return;form.reset();el('supportNotice').textContent='تم إرسال الشكوى';await loadSupport(false)}catch(e){el('supportNotice').textContent='تعذر الإرسال: '+e.message}finally{btn.disabled=false}
+}
+async function loadSupport(admin){
+ if(!user||(admin&&!isAdminUser))return;
+ const uid=user.uid,box=el(admin?'adminSupportList':'supportList');if(!box)return;
+ box.textContent='جارٍ التحميل...';
+ try{
+ const q=admin?db.collection('supportTickets'):db.collection('supportTickets').where('ownerId','==',uid);
+ const snap=await q.get();if(!user||user.uid!==uid||(admin&&!isAdminUser))return;
+ box.replaceChildren();
+ const rows=snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0));
+ if(!rows.length)box.textContent='لا توجد شكاوى';
+ for(const d of rows){const x=d.data(),card=document.createElement('article');card.className='admin-record';
+ for(const value of [x.subject,x.message,'الرحلة: '+(x.rideId||'—'),'الحالة: '+({pending:'جديدة',processing:'قيد المعالجة',resolved:'تم الحل'}[x.status]||'—'),'رد الإدارة: '+(x.reply||'بانتظار الرد')]){const p=document.createElement('p');p.textContent=value;card.appendChild(p)}
+ if(admin){const reply=document.createElement('textarea');reply.maxLength=2000;reply.value=x.reply||'';reply.placeholder='رد الإدارة';const status=document.createElement('select');for(const [v,t] of [['pending','جديدة'],['processing','قيد المعالجة'],['resolved','تم الحل']]){const o=document.createElement('option');o.value=v;o.textContent=t;status.appendChild(o)}status.value=x.status;const btn=document.createElement('button');btn.className='btn';btn.textContent='حفظ الرد';btn.onclick=async()=>{if(!user||user.uid!==uid||!isAdminUser)return;btn.disabled=true;try{await d.ref.update({reply:reply.value.trim(),status:status.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});await loadSupport(true)}catch(e){alert(e.message)}finally{btn.disabled=false}};card.append(reply,status,btn)}
+ box.appendChild(card)}
+ }catch(e){box.textContent='تعذر تحميل الشكاوى: '+e.message}
 }
 function adminBack(){if(el('adminTaskHome').hidden)showAdminTask(null);else closePanels();}
 async function loadAdminDashboard(){
