@@ -13,6 +13,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "admin";
     }
 
+    function supervisorCan(task) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "supervisor"
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions.hasAny([task]);
+    }
+
     function approvedDriver() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -25,8 +32,15 @@ service cloud.firestore {
     }
 
     match /admins/{adminId} {
-      allow get: if signedIn() && request.auth.uid == adminId;
-      allow list, create, update, delete: if false;
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == adminId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && request.auth.uid != adminId
+        && (!exists(/databases/$(database)/documents/admins/$(adminId)) || resource.data.role == "supervisor")
+        && request.resource.data.keys().hasOnly(["role","permissions"])
+        && request.resource.data.role == "supervisor"
+        && request.resource.data.permissions is list
+        && request.resource.data.permissions.hasOnly(["support","wallet","applications"]);
+      allow delete: if isAdmin() && resource.data.role == "supervisor";
     }
 
     match /users/{userId} {
@@ -137,7 +151,7 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.status == "pending";
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
+      allow read: if isAdmin() || supervisorCan("applications") || (signedIn() && request.auth.uid == userId);
       allow update, delete: if isAdmin();
     }
 
@@ -355,7 +369,7 @@ service cloud.firestore {
         && request.resource.data.status == "pending"
         && request.resource.data.createdAt is timestamp
         && request.resource.data.keys().hasOnly(["driverId","driverEmail","amountMinor","status","createdAt"]);
-      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow read: if isAdmin() || supervisorCan("wallet") || (signedIn() && resource.data.driverId == request.auth.uid);
       allow update: if isAdmin()
         && resource.data.status == "pending"
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedAt","reviewedBy"])
@@ -366,7 +380,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /supportTickets/{ticketId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow read: if isAdmin() || supervisorCan("support") || (signedIn() && resource.data.ownerId == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.keys().hasAll(["ownerId","subject","message","rideId","status","createdAt"])
         && request.resource.data.keys().hasOnly(["ownerId","subject","message","rideId","status","createdAt"])
@@ -380,7 +394,7 @@ service cloud.firestore {
           get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.get("driverId","") == request.auth.uid)))
         && request.resource.data.status == "pending"
         && request.resource.data.createdAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (isAdmin() || supervisorCan("support"))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt"])
         && request.resource.data.status in ["pending","processing","resolved"]
         && request.resource.data.reply is string && request.resource.data.reply.size() <= 2000
