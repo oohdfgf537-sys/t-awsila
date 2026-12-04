@@ -380,6 +380,40 @@ input,select{font-family:inherit}
  <button id="forgotButton" class="menuitem" onclick="resetPassword()">نسيت كلمة المرور؟</button>
  <p class="auth-help">استخدم بريدك الإلكتروني وكلمة المرور للدخول إلى فيراري. لا حاجة إلى رسائل SMS.</p>
  <p class="msg" id="message"></p>
+ <details id="privatePhoneTest" style="margin-top:16px">
+ <summary>اختبار التحقق بالهاتف (خاص)</summary>
+ <p>للمختبر فقط. لا ينشئ حساباً ولا يسجل الدخول. إرسال الرسالة مدفوع.</p>
+ <label>مفتاح الاختبار الخاص</label><input id="ptKey" type="password" autocomplete="off" dir="ltr">
+ <label>رقم الهاتف</label><input id="ptPhone" type="tel" autocomplete="off" dir="ltr">
+ <button type="button" class="btn" id="ptSend">إرسال رمز SMS</button>
+ <label>رمز التحقق</label><input id="ptPin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" dir="ltr">
+ <button type="button" class="btn" id="ptVerify" disabled>تأكيد الرمز</button>
+ <p id="ptStatus" role="status"></p>
+ </details>
+ <script>
+ (()=>{const e=id=>document.getElementById(id);let challenge=null,busy=false;
+ const send=e('ptSend'),verify=e('ptVerify'),status=e('ptStatus'),key=e('ptKey'),phone=e('ptPhone'),pin=e('ptPin'),panel=e('privatePhoneTest');
+ function clear(){challenge=null;key.value='';pin.value='';verify.disabled=true;}
+ panel.addEventListener('toggle',()=>{if(!panel.open)clear();});
+ window.addEventListener('pagehide',clear);
+ async function run(isVerify){
+ if(busy)return;
+ const k=key.value.trim(),p=phone.value.trim(),c=pin.value.trim();
+ if(!/^[a-f0-9]{64}$/i.test(k)||! /^(09[1-4][0-9]{7}|\+?2189[1-4][0-9]{7})$/.test(p)){status.textContent='تحقق من المفتاح ورقم الهاتف';return;}
+ if(isVerify&&(!challenge||challenge.phone!==p||! /^[0-9]{6}$/.test(c))){status.textContent='تحقق من رقم الهاتف والرمز';return;}
+ if(!isVerify&&!confirm('إرسال رسالة SMS مدفوعة واحدة؟'))return;
+ busy=true;send.disabled=true;verify.disabled=true;status.textContent='جارٍ الاتصال...';
+ if(!isVerify)challenge=null;
+ try{const res=await fetch('https://ferrari-auth.oohdfgf537.workers.dev/live/'+(isVerify?'verify-otp':'send-otp'),{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify(isVerify?{phone:p,challengeId:challenge.id,pin:c}:{phone:p})});
+ const data=await res.json();
+ if(!res.ok||!data.success){status.textContent='تعذر الطلب: '+(typeof data.error==='string'?data.error:'HTTP '+res.status);return;}
+ if(isVerify){if(data.verified===true&&data.liveCodeMatched===true){clear();status.textContent='نجح اختبار الرمز. لم يتم تسجيل الدخول بعد.';}else status.textContent='لم يؤكد الخادم نجاح التحقق الحقيقي';}
+ else if(typeof data.challengeId==='string'){challenge={id:data.challengeId,phone:p};status.textContent='تم قبول طلب الرسالة. أدخل الرمز عند وصوله.';}else status.textContent='استجابة غير متوقعة من الخادم';
+ }catch{status.textContent='تعذر الاتصال بالخادم. لا تكرر الإرسال تلقائياً.';}finally{busy=false;send.disabled=false;verify.disabled=!challenge;}
+ }
+ send.addEventListener('click',()=>run(false));verify.addEventListener('click',()=>run(true));
+ })();
+ </script>
 </section>
 
 <section id="myRides" class="panel">
