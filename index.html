@@ -644,18 +644,24 @@ async function restoreCustomerActiveRide(){
   message('status','تعذر تحميل رحلتك السابقة: '+error.message);
  }
 }
+function ferrariBaseMap(target){
+ const key='cb1_5lu1_1_0a8a1e00117d253905176218';let layer=null,timer=null,ready=false;
+ const fallback=()=>{clearTimeout(timer);if(!target._loaded)return;if(layer&&target.hasLayer(layer))target.removeLayer(layer);L.tileLayer('https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_5lu1_1_0a8a1e00117d253905176218',{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(target);};
+ try{
+ if(typeof maplibregl==='undefined'||typeof L.maplibreGL!=='function'){fallback();return;}
+ if(!window.ferrariRTLInitialized){maplibregl.setRTLTextPlugin('https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.js',e=>{if(e)console.warn('RTL',e);},false);window.ferrariRTLInitialized=true;}
+ layer=L.maplibreGL({style:'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json?key='+key,transformRequest:url=>{const u=new URL(url,location.href);if(u.hostname==='basemaps.cartocdn.com')u.searchParams.set('key',key);return {url:u.href};}}).addTo(target);
+ const gl=layer.getMaplibreMap();
+ const customize=()=>{if(ready)return;ready=true;clearTimeout(timer);for(const l of gl.getStyle().layers){try{if(l.type==='fill'&&/water/i.test(l.id))gl.setPaintProperty(l.id,'fill-color','#c9e5f4');if(l.type==='symbol'&&l.layout&&l.layout['text-field']){if(/place|road|poi|water|label/i.test(l.id))gl.setLayoutProperty(l.id,'text-field',['coalesce',['get','name:ar'],['get','name_ar'],['get','name:en'],['get','name_en'],['get','name']]);gl.setPaintProperty(l.id,'text-color','#475569');gl.setPaintProperty(l.id,'text-halo-color','#ffffff');gl.setPaintProperty(l.id,'text-halo-width',1);}if(l.type==='line'&&/road|street|highway/i.test(l.id)&&/casing|outline/i.test(l.id))gl.setPaintProperty(l.id,'line-color','#c2c7ce');}catch(e){console.warn('Map style',e);}}};
+ timer=setTimeout(()=>{if(!ready)fallback();},15000);target.once('unload',()=>clearTimeout(timer));gl.on('load',customize);if(gl.loaded())customize();
+ }catch(e){console.warn('Vector map fallback',e);fallback();}
+}
 function initMap(){
  if(isAdminUser)return;
  if(map){setTimeout(()=>map.invalidateSize(),250);return;}
  if(typeof L==='undefined'){message('status','تعذر تحميل مكتبة الخريطة. تحقق من الإنترنت.');return;}
- map=L.map('map').setView([32.8872,13.1913],13);
- if(typeof maplibregl!=='undefined' && typeof L.maplibreGL==='function'){
-  L.maplibreGL({style:'https://tiles.openfreemap.org/styles/positron'}).addTo(map);
- }else{
-  console.warn('FERRARI: MapLibre unavailable; using OpenStreetMap fallback.');
-  L.tileLayer('https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_5lu1_1_0a8a1e00117d253905176218',{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
-  message('status','تعذر تحميل نمط الخريطة الجديد؛ تم تشغيل الخريطة الاحتياطية.');
- }
+ map=L.map('map',{zoomControl:false}).setView([32.8872,13.1913],13);
+ ferrariBaseMap(map);
  L.control.zoom({position:'bottomright'}).addTo(map);map.on('click',selectPoint);
  setTimeout(()=>map.invalidateSize(),300);
 }
@@ -1097,7 +1103,7 @@ function startAdminMonitor(){
  stopAdminMonitor();if(!user||!isAdminUser)return;
  const uid=user.uid,box=el('adminMonitorList');box.textContent='جارٍ تحميل المراقبة...';
  monitorMap=L.map('adminMonitorMap').setView([32.8872,13.1913],12);
- L.tileLayer('https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_5lu1_1_0a8a1e00117d253905176218',{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(monitorMap);
+ ferrariBaseMap(monitorMap);
  monitorLayer=L.layerGroup().addTo(monitorMap);
  let ready=[false,false];
  const fail=e=>{stopAdminMonitor();box.textContent='تعذر تحميل المراقبة: '+e.message};
