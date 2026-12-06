@@ -579,6 +579,7 @@ async function enableFerrariNotifications(){
   }
 }
 auth.onAuthStateChanged(async u=>{
+ if(!u)stopDriverPresence(false);
  stopAdminAlerts();
  user=u;supervisorPermissions=[];
  el("driverWalletBadge").hidden=true;
@@ -1773,6 +1774,32 @@ async function calculateDriverEta(driverPoint,pickupPoint){
 
 /* وضع السائق وزر استقبال الرحلات */
 let driverAccepting=false;
+let presenceWatch=null,presenceLastWrite=0,presenceGeneration=0,presenceQueue=Promise.resolve();
+function stopDriverPresence(remove=true){
+ presenceGeneration++;
+ if(presenceWatch!==null){navigator.geolocation.clearWatch(presenceWatch);presenceWatch=null;}
+ const uid=user?.uid;
+ if(remove&&uid&&profile?.role==='driver'){
+  presenceQueue=presenceQueue.catch(()=>{}).then(()=>db.collection('driverPresence').doc(uid).delete()).catch(e=>console.warn('Presence cleanup:',e));
+ }
+ return presenceQueue;
+}
+function startDriverPresence(){
+ if(!user||profile?.role!=='driver'||profile.approved!==true||!driverAccepting||presenceWatch!==null)return;
+ if(!navigator.geolocation){message('driverStatus','تحديد الموقع غير متاح على هذا الجهاز.');return}
+ const uid=user.uid,generation=++presenceGeneration;
+ presenceLastWrite=0;
+ presenceWatch=navigator.geolocation.watchPosition(position=>{
+  if(generation!==presenceGeneration||user?.uid!==uid||!driverAccepting)return;
+  const now=Date.now();if(now-presenceLastWrite<30000)return;
+  presenceLastWrite=now;
+  presenceQueue=presenceQueue.catch(()=>{}).then(()=>{
+   if(generation!==presenceGeneration||user?.uid!==uid||!driverAccepting)return;
+   return db.collection('driverPresence').doc(uid).set({lat:position.coords.latitude,lng:position.coords.longitude,available:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  }).catch(e=>{presenceLastWrite=0;console.warn('Presence update:',e);message('driverStatus','تعذر تحديث موقع التوفر: '+e.message)});
+ },error=>{if(generation===presenceGeneration){message('driverStatus','فعّل إذن الموقع لتحديد أقرب سائق.');console.warn('Presence GPS:',error)}},{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+}
+
 function updateDriverAvailabilityButton(){
  const button=el('driverAvailabilityToggle'),label=el('driverAvailabilityText');
  if(!button||!label)return;
@@ -1788,10 +1815,12 @@ async function toggleDriverAvailability(){
   await db.collection('users').doc(user.uid).set({driverAccepting:next},{merge:true});
   driverAccepting=next;profile.driverAccepting=next;updateDriverAvailabilityButton();
   if(next){
+   startDriverPresence();
    unlockDriverAudio();
    if('Notification' in window&&Notification.permission==='default')try{await Notification.requestPermission()}catch(e){}
    message('driverStatus','أنت الآن نشط وتستقبل طلبات الرحلات.');
   }else{
+   await stopDriverPresence();
    dismissDriverAlert();
    message('driverStatus','تم إيقاف استقبال الرحلات. لن تصلك طلبات جديدة.');
   }
@@ -1820,6 +1849,7 @@ function showDriverPanel(){
  el('app').classList.add('driver-mode');
  selectedDriverPhoto=profile.driverPhotoURL||localStorage.getItem('ferrariDriverPhoto')||'';
  driverAccepting=profile.driverAccepting===true;updateDriverAvailabilityButton();
+ if(driverAccepting)startDriverPresence();else stopDriverPresence();
  unlockDriverAudio();
  showLiveMap();loadPendingRides();loadActiveRides();
 }
@@ -2095,6 +2125,7 @@ async function acceptRide(rideId){
    status:'accepted',driverId:user.uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo
   });
   driverAccepting=false;profile.driverAccepting=false;updateDriverAvailabilityButton();
+  await stopDriverPresence();
   try{await db.collection('users').doc(user.uid).set({driverAccepting:false},{merge:true})}catch(stateError){console.warn('تعذر إيقاف استقبال الطلبات بعد القبول:',stateError)}
   startDriverLocationSharing(rideId);
   dismissDriverAlert();
@@ -2154,6 +2185,7 @@ async function logout(){
  stopDriverLocationSharing();stopDriverMapTracking();dismissDriverAlert();
  hideDriverSearch();
  try{
+  await stopDriverPresence();
   await auth.signOut();profile=null;user=null;isAdminUser=false;el('app').classList.remove('admin-mode','driver-mode','driver-account','driver-suspended');const adminButton=el('adminMenuButton');if(adminButton)adminButton.style.display='none';
   el('app').style.display='none';el('intro').style.display='block';
  }catch(e){alert('تعذر تسجيل الخروج: '+e.message)}
