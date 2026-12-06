@@ -2186,7 +2186,7 @@ async function acceptRide(rideId){
    const ride=await tx.get(rideRef),driver=await tx.get(driverRef);
    if(!ride.exists||ride.data().status!=='pending')throw Error('الرحلة لم تعد متاحة.');
    const d=driver.data();
-   if(!d||d.role!=='driver'||d.approved!==true||d.driverAccepting!==true||(d.walletBalanceMinor??0)<0)throw Error('حسابك غير متاح لاستقبال الرحلات.');
+   if(!d||d.role!=='driver'||d.approved!==true||d.driverAccepting!==true||(d.walletBalanceMinor??0)<=-3000)throw Error('حسابك غير متاح لاستقبال الرحلات.');
    if(user?.uid!==uid||!driverAccepting)throw Error('تم تغيير حالة الحساب.');
    tx.update(rideRef,{status:'accepted',driverId:uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo});
    tx.update(driverRef,{driverAccepting:false});
