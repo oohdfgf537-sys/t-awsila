@@ -68,7 +68,8 @@ input,select{font-family:inherit}
 .map-hint{position:absolute;z-index:450;top:76px;right:50%;transform:translateX(50%);background:#fff;border-radius:25px;padding:9px 14px;box-shadow:0 3px 15px #0002;font-size:12px;white-space:nowrap;color:#555}
 .sheet{position:absolute;bottom:0;right:0;left:0;z-index:600;background:white;border-radius:25px 25px 0 0;padding:10px 17px calc(15px + env(safe-area-inset-bottom));box-shadow:0 -5px 25px #0002;max-height:78%;overflow-y:auto}
 /* وضع مستقل للسائق: إخفاء واجهة حجز الراكب وخانات البحث والسيارات */
-#app.driver-mode #customerSheet{display:none!important}
+#app.driver-mode #customerSheet,#app.driver-account #customerSheet,#app.driver-account #mapHint{display:none!important}
+#app.driver-suspended #driverAvailabilityToggle{display:none!important}
 #driverPanel{display:none!important}
 #driverAvailabilityToggle{display:none;position:absolute;z-index:700;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px}
 #app.driver-mode #driverAvailabilityToggle{display:flex!important;position:fixed!important;z-index:9999!important;bottom:calc(18px + env(safe-area-inset-bottom))!important;left:50%!important;transform:translateX(-50%)!important}
@@ -971,12 +972,16 @@ async function loadProfile(){
  }
 }
 function showHomeForRole(){
+ const driver=profile?.role==='driver'&&!isAdminUser;
+ el('app').classList.toggle('driver-account',driver);
+ el('app').classList.toggle('driver-suspended',driver&&profile.approved!==true);
+ if(!driver||profile.approved!==true)el('app').classList.remove('driver-mode');
  if(profile?.role==='supervisor'){showSupervisorPanel();return}
  if(isAdminUser){showAdminPanel();return}
  el('app').classList.remove('admin-mode');
  if(profile&&profile.role==='driver'){
   if(profile.approved===true)showDriverPanel();
-  else alert('حساب السائق بانتظار اعتماد الإدارة.');
+  else alert('حساب السائق موقوف أو غير معتمد. تواصل مع الإدارة لإعادة التفعيل.');
  }
 }
 
@@ -1475,6 +1480,7 @@ async function updateAccountInfo(){
 /* طلب الرحلة */
 async function requestRide(){
  if(!user){showLogin('login');return}
+ if(!profile||profile.role!=='customer'||isAdminUser){alert('طلب الرحلات متاح لحساب الراكب فقط.');return}
  if(!requirePassengerName())return;
  el('app').classList.remove('ride-accepted');
  if(!start||!end){alert('حدد نقطة الانطلاق والوجهة أولاً');return}
@@ -2148,7 +2154,7 @@ async function logout(){
  stopDriverLocationSharing();stopDriverMapTracking();dismissDriverAlert();
  hideDriverSearch();
  try{
-  await auth.signOut();profile=null;user=null;isAdminUser=false;el('app').classList.remove('admin-mode');const adminButton=el('adminMenuButton');if(adminButton)adminButton.style.display='none';
+  await auth.signOut();profile=null;user=null;isAdminUser=false;el('app').classList.remove('admin-mode','driver-mode','driver-account','driver-suspended');const adminButton=el('adminMenuButton');if(adminButton)adminButton.style.display='none';
   el('app').style.display='none';el('intro').style.display='block';
  }catch(e){alert('تعذر تسجيل الخروج: '+e.message)}
 }
