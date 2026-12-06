@@ -619,7 +619,7 @@ function initMap(){
   L.maplibreGL({style:'https://tiles.openfreemap.org/styles/positron'}).addTo(map);
  }else{
   console.warn('FERRARI: MapLibre unavailable; using OpenStreetMap fallback.');
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19,subdomains:['a','b','c']}).addTo(map);
+  L.tileLayer('https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_5lu1_1_0a8a1e00117d253905176218',{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
   message('status','تعذر تحميل نمط الخريطة الجديد؛ تم تشغيل الخريطة الاحتياطية.');
  }
  L.control.zoom({position:'bottomright'}).addTo(map);map.on('click',selectPoint);
