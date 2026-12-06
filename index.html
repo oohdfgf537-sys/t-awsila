@@ -471,18 +471,21 @@ input,select{font-family:inherit}
 <div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>تعبئة المحافظ</h3><div id="adminWalletTopups"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
 <div data-admin-task="revenue" hidden><h3>التقارير المالية</h3><button class="btn" type="button" onclick="loadAdminRevenue()">تحديث الإيرادات ↻</button><div id="adminRevenue" aria-live="polite"></div></div><div data-admin-task="monitor" hidden><p class="msg">حالة الاستقبال لا تعني الاتصال بالإنترنت. المواقع متاحة أثناء الرحلات فقط.</p><div id="adminMonitorMap" style="height:300px;border-radius:18px;overflow:hidden"></div><div id="adminMonitorList" aria-live="polite"></div></div><div data-admin-task="support" hidden><button class="btn" onclick="loadSupport(true)">تحديث الشكاوى</button><div id="adminSupportList"></div></div><div data-admin-task="ratings" hidden><select id="adminRatingFilter" onchange="renderAdminRatings()"><option value="all">جميع التقييمات</option><option value="driver">السائقون</option><option value="passenger">الركاب</option><option value="low">متوسط أقل من 3 نجوم</option></select><button class="btn" onclick="loadAdminRatings()">تحديث التقييمات</button><div id="adminRatingsList"></div></div><div data-admin-task="supervisors" hidden><input id="supervisorUid" placeholder="معرف الحساب UID"><label><input type="checkbox" id="permApplications" checked> مراجعة طلبات السائقين</label><label><input type="checkbox" id="permWallet" checked> مراجعة المحافظ</label><label><input type="checkbox" id="permSupport" checked> الدعم والشكاوى</label><button onclick="saveSupervisor()">حفظ الصلاحيات</button><div id="supervisorList"></div></div><p id="adminMessage" class="msg" aria-live="polite"></p>
 </section>
-<section id="driverApplication" class="panel">
+<style>
+#driverApplication{position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;max-height:none!important;transform:none!important;margin:0!important;border-radius:0!important;z-index:8500!important;overflow:auto!important;padding:20px max(20px,calc((100vw - 620px)/2)) 36px!important;background:#fff7fb;color:#382333;box-sizing:border-box}
+#driverApplication .join-hero{background:linear-gradient(135deg,#a91958,#ec4899);color:white;border-radius:24px;padding:24px;margin:16px 0}#driverApplication .join-hero h2{color:white;margin:12px 0}#driverApplication .join-hero p{color:white}#driverApplication .join-hero small{letter-spacing:2px}#driverApplication h3{color:#a91958;margin:24px 0 12px}#driverApplication .join-tile{position:relative;display:flex;align-items:center;gap:14px;background:white;border:1px solid #f1cfe0;border-radius:18px;padding:14px;margin:10px 0;cursor:pointer;overflow:hidden}#driverApplication .join-tile input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}#driverApplication .join-preview{display:grid;place-items:center;width:62px;height:62px;flex-shrink:0;border-radius:14px;background:#fce7f3;color:#be185d;font-size:28px;overflow:hidden}#driverApplication .join-preview img{width:100%;height:100%;object-fit:cover}#driverApplication .join-label{font-weight:bold}#driverApplication .join-label small{display:block;font-weight:normal;color:#806b79;margin-top:5px}#driverApplication .join-progress{background:white;padding:14px;border-radius:16px;color:#a91958}#driverApplication progress{display:block;width:100%;accent-color:#db2777;margin-top:8px}#driverApplication #joinSubmit{margin-top:18px;width:100%;border-radius:16px;padding:16px}
+</style><section id="driverApplication" class="panel">
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>التسجيل كسائق</h2></div>
- <input id="appName" placeholder="الاسم الكامل">
+ <div class="join-hero"><small>FERRARI • DRIVE WITH US</small><h2>انضم إلى فريق فيراري</h2><p>ابدأ رحلتك معنا كسائق معتمد</p></div><h3>بياناتك الشخصية</h3><input id="appName" placeholder="الاسم الكامل">
  <input id="appEmail" type="email" placeholder="البريد الإلكتروني">
  <input id="appVehicle" placeholder="نوع السيارة">
- <h3>المستندات المطلوبة</h3><p>صور JPG أو PNG أو WEBP، حتى 5 ميجابايت لكل صورة. يمكن استكمال الرفع لاحقاً قبل الموافقة.</p><label for="join-personal-photo">الصورة الشخصية</label><input id="join-personal-photo" type="file" accept="image/jpeg,image/png,image/webp">
-<label for="join-identity-front">الهوية الأمامية</label><input id="join-identity-front" type="file" accept="image/jpeg,image/png,image/webp">
-<label for="join-identity-back">الهوية الخلفية</label><input id="join-identity-back" type="file" accept="image/jpeg,image/png,image/webp">
-<label for="join-driving-license">رخصة القيادة</label><input id="join-driving-license" type="file" accept="image/jpeg,image/png,image/webp">
-<label for="join-vehicle-license">رخصة السيارة</label><input id="join-vehicle-license" type="file" accept="image/jpeg,image/png,image/webp">
-<label for="join-vehicle-front">السيارة من الأمام</label><input id="join-vehicle-front" type="file" accept="image/jpeg,image/png,image/webp">
-<label for="join-vehicle-back">السيارة من الخلف</label><input id="join-vehicle-back" type="file" accept="image/jpeg,image/png,image/webp"><button id="joinSubmit" class="btn" onclick="submitDriverApplication()">إرسال الطلب والمستندات</button>
+ <h3>المستندات المطلوبة</h3><div class="join-progress"><span id="joinCount">0 / 7 صور مختارة</span><progress id="joinProgress" max="7" value="0"></progress></div><p>صور JPG أو PNG أو WEBP، حتى 5 ميجابايت لكل صورة. يمكن استكمال الرفع لاحقاً قبل الموافقة.</p><label class="join-tile" for="join-personal-photo"><span class="join-preview">＋</span><span class="join-label">الصورة الشخصية<small>اضغط لإضافة صورة</small></span><input id="join-personal-photo" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label>
+<label class="join-tile" for="join-identity-front"><span class="join-preview">＋</span><span class="join-label">الهوية الأمامية<small>اضغط لإضافة صورة</small></span><input id="join-identity-front" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label>
+<label class="join-tile" for="join-identity-back"><span class="join-preview">＋</span><span class="join-label">الهوية الخلفية<small>اضغط لإضافة صورة</small></span><input id="join-identity-back" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label>
+<label class="join-tile" for="join-driving-license"><span class="join-preview">＋</span><span class="join-label">رخصة القيادة<small>اضغط لإضافة صورة</small></span><input id="join-driving-license" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label>
+<label class="join-tile" for="join-vehicle-license"><span class="join-preview">＋</span><span class="join-label">رخصة السيارة<small>اضغط لإضافة صورة</small></span><input id="join-vehicle-license" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label>
+<label class="join-tile" for="join-vehicle-front"><span class="join-preview">＋</span><span class="join-label">السيارة من الأمام<small>اضغط لإضافة صورة</small></span><input id="join-vehicle-front" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label>
+<label class="join-tile" for="join-vehicle-back"><span class="join-preview">＋</span><span class="join-label">السيارة من الخلف<small>اضغط لإضافة صورة</small></span><input id="join-vehicle-back" type="file" accept="image/jpeg,image/png,image/webp" onchange="joinPreview(this)"></label><button id="joinSubmit" class="btn" onclick="submitDriverApplication()">إرسال الطلب والمستندات</button>
  <p id="applicationMessage" class="msg"></p>
 </section>
 
@@ -2087,6 +2090,12 @@ async function acceptRide(rideId){
 }
 
 /* التسجيل كسائق */
+function joinPreview(input){
+ const tile=input.closest('.join-tile'),preview=tile.querySelector('.join-preview'),note=tile.querySelector('small'),file=input.files[0];
+ if(preview.dataset.url){URL.revokeObjectURL(preview.dataset.url);delete preview.dataset.url}
+ preview.replaceChildren();if(file&&file.size<=5*1024*1024&&['image/jpeg','image/png','image/webp'].includes(file.type)){const url=URL.createObjectURL(file),img=document.createElement('img');img.src=url;img.alt='معاينة الصورة';preview.dataset.url=url;preview.append(img);note.textContent='تم اختيار الصورة — اضغط للتغيير'}else{input.value='';preview.textContent='＋';note.textContent=file?'صورة غير صالحة — اختر مجدداً':'اضغط لإضافة صورة'}
+ const count=Array.from(document.querySelectorAll('#driverApplication input[type=file]')).filter(x=>x.files.length).length;el('joinCount').textContent=count+' / 7 صور مختارة';el('joinProgress').value=count;
+}
 function showDriverApplication(){
  toggleMenu(false);closePanels();
  if(!user){showLogin('login');return}
@@ -2105,7 +2114,7 @@ async function submitDriverApplication(){
  const pending=JOIN_SLOTS.filter(([slot])=>!existing.some(x=>x.type===slot));
  for(const [slot,label] of pending){const file=el('join-'+slot).files[0];if(!file)throw Error('اختر '+label);if(file.size>5*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('صورة غير صالحة: '+label)}
  if(!old.exists){if(!name||!vehicleType)throw Error('أكمل الاسم ونوع السيارة');await ref.set({name,email,vehicleType,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()})}
- for(const [slot,label] of pending){if(user?.uid!==uid)throw Error('تغير الحساب');const file=el('join-'+slot).files[0];msg.textContent='جارٍ رفع '+label;await docsRequest('/upload/'+slot,{method:'PUT',headers:{'Content-Type':file.type},body:file});el('join-'+slot).value=''}
+ for(const [slot,label] of pending){if(user?.uid!==uid)throw Error('تغير الحساب');const file=el('join-'+slot).files[0];msg.textContent='جارٍ رفع '+label;await docsRequest('/upload/'+slot,{method:'PUT',headers:{'Content-Type':file.type},body:file});el('join-'+slot).value='';joinPreview(el('join-'+slot))}
  msg.textContent='تم إرسال الطلب والمستندات. انتظر مراجعة الإدارة.';
  }catch(e){msg.textContent='تعذر إكمال الطلب: '+e.message+' — يمكنك المحاولة مجدداً.'}finally{btn.disabled=false}
 }
