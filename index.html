@@ -308,7 +308,7 @@ input,select{font-family:inherit}
   <button class="menuitem" onclick="showDriverPanel()">🚖 وضع السائق</button>
   <button class="menuitem" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
   <button class="menuitem" id="adminMenuButton" style="display:none" onclick="showAdminPanel()">🛡️ لوحة الإدارة <span id="adminMenuPending" hidden class="admin-pending-badge"></span></button>
-  <button class="menuitem" onclick="showDriverApplication()">📝 التسجيل كسائق</button>
+  
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
   <button class="menuitem" onclick="showSupport()">الدعم والشكاوى</button><button class="menuitem" onclick="logout()">تسجيل الخروج</button>
  </aside>
@@ -470,14 +470,7 @@ input,select{font-family:inherit}
 <div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>تعبئة المحافظ</h3><div id="adminWalletTopups"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
 <div data-admin-task="revenue" hidden><h3>التقارير المالية</h3><button class="btn" type="button" onclick="loadAdminRevenue()">تحديث الإيرادات ↻</button><div id="adminRevenue" aria-live="polite"></div></div><div data-admin-task="monitor" hidden><p class="msg">حالة الاستقبال لا تعني الاتصال بالإنترنت. المواقع متاحة أثناء الرحلات فقط.</p><div id="adminMonitorMap" style="height:300px;border-radius:18px;overflow:hidden"></div><div id="adminMonitorList" aria-live="polite"></div></div><div data-admin-task="support" hidden><button class="btn" onclick="loadSupport(true)">تحديث الشكاوى</button><div id="adminSupportList"></div></div><div data-admin-task="ratings" hidden><select id="adminRatingFilter" onchange="renderAdminRatings()"><option value="all">جميع التقييمات</option><option value="driver">السائقون</option><option value="passenger">الركاب</option><option value="low">متوسط أقل من 3 نجوم</option></select><button class="btn" onclick="loadAdminRatings()">تحديث التقييمات</button><div id="adminRatingsList"></div></div><div data-admin-task="supervisors" hidden><input id="supervisorUid" placeholder="معرف الحساب UID"><label><input type="checkbox" id="permApplications" checked> مراجعة طلبات السائقين</label><label><input type="checkbox" id="permWallet" checked> مراجعة المحافظ</label><label><input type="checkbox" id="permSupport" checked> الدعم والشكاوى</label><button onclick="saveSupervisor()">حفظ الصلاحيات</button><div id="supervisorList"></div></div><p id="adminMessage" class="msg" aria-live="polite"></p>
 </section>
-<section id="driverApplication" class="panel">
- <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>التسجيل كسائق</h2></div>
- <input id="appName" placeholder="الاسم الكامل">
- <input id="appEmail" type="email" placeholder="البريد الإلكتروني">
- <input id="appVehicle" placeholder="نوع السيارة">
- <button class="btn" onclick="submitDriverApplication()">إرسال طلب التسجيل</button>
- <p id="applicationMessage" class="msg"></p>
-</section>
+
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -2055,23 +2048,6 @@ async function acceptRide(rideId){
 }
 
 /* التسجيل كسائق */
-function showDriverApplication(){
- toggleMenu(false);closePanels();
- if(!user){showLogin('login');return}
- el('appEmail').value=user.email||'';el('driverApplication').style.display='block';
-}
-async function submitDriverApplication(){
- if(!user){showLogin('login');return}
- const name=el('appName').value.trim(),email=user.email||'',vehicleType=el('appVehicle').value.trim(),msg=el('applicationMessage');
- if(!name||!vehicleType){msg.textContent='أكمل جميع البيانات أولاً.';return}
- try{
-  const ref=db.collection('driverApplications').doc(user.uid),old=await ref.get();
-  if(old.exists){msg.textContent='لديك طلب تسجيل سابق. انتظر مراجعة الإدارة.';return}
-  await ref.set({name,email,vehicleType,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-  msg.textContent='تم إرسال طلبك بنجاح. سيُراجع من الإدارة.';
- }catch(e){msg.textContent='تعذر إرسال الطلب: '+(e.code||'')+' — '+e.message}
-}
-
 /* فتح وإغلاق القائمة الجانبية */
 function toggleMenu(force){
  const menu=el('menu'),backdrop=el('menuBackdrop');
