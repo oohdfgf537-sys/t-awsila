@@ -226,6 +226,7 @@ input,select{font-family:inherit}
 #customerSheet .sheet-heading{margin:0 0 10px}#customerSheet .sheet-heading h2{font-size:21px;font-weight:750;color:#25212a}#customerSheet .sheet-heading p{font-size:12px;margin:3px 0 0}
 #customerSheet .route-box{background:#fff;border:1px solid #e8e4e8;border-radius:16px;padding:4px 10px}#customerSheet .location-line{min-height:48px;gap:8px}#customerSheet .location-input{height:44px;padding:8px 4px!important;font-size:14px!important;font-weight:600}#customerSheet .location-input::placeholder{color:#68636b}#customerSheet .location-symbol{width:26px;height:26px;font-size:12px;flex-shrink:0}#customerSheet .mini-action{min-width:40px;min-height:40px}#customerSheet .map-pick-actions{display:block;margin:7px 0}#customerSheet .map-pick-btn{width:100%;min-height:42px;background:#fff;border:0;box-shadow:none;padding:6px;font-size:13px}#customerSheet .section-title{margin:9px 0 7px;font-size:14px}#customerSheet .car-options{gap:7px}#customerSheet .car-option{min-height:100px;padding:8px 4px;border-radius:13px}#customerSheet .car-icon{height:46px;margin:0 auto 4px}#customerSheet .car-option strong{font-size:13px}#customerSheet .car-option small{font-size:11px;margin-top:3px}#customerSheet .car-coming-soon{font-size:10px;padding:2px 5px;margin:0 0 2px}#customerSheet .estimate{padding:7px 10px;margin-top:8px}#customerSheet .request{margin-top:8px;padding:12px;border-radius:12px;font-size:15px}#customerSheet .note{font-size:11px;margin:7px 0}#customerSheet .msg:empty{display:none}
 @media(min-width:750px){#customerSheet{width:360px;right:50%;left:auto;transform:translateX(50%);bottom:18px;max-height:calc(100% - 110px);border-radius:22px}}@media(max-width:749px){#customerSheet{max-height:65%;border-radius:22px 22px 0 0}}
+#customerSheet.map-selecting{display:none!important}
 </style>
 </head>
 <body>
@@ -762,6 +763,8 @@ function setPoint(type,point,name){
 }
 function chooseOnMap(type){
  mapSelectionMode=type;
+ el('customerSheet').classList.add('map-selecting');
+ el('mapHint').textContent=type==='pickup'?'اضغط على الخريطة لتحديد نقطة الانطلاق':'اضغط على الخريطة لتحديد الوجهة';
  message('status',type==='pickup'?'اضغط على الخريطة لتحديد نقطة الانطلاق':'اضغط على الخريطة لتحديد الوجهة');
 }
 function selectPoint(e){
@@ -770,6 +773,8 @@ function selectPoint(e){
   else{message('status','اختر زر تحديد الوجهة أولاً إذا أردت تغييرها.');return;}
  }
  const type=mapSelectionMode;mapSelectionMode=null;
+ el('customerSheet').classList.remove('map-selecting');
+ el('mapHint').textContent='حرّك الخريطة أو ابحث عن موقعك';
  setPoint(type,e.latlng,type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة');
  el(type==='pickup'?'pickupSearch':'destinationSearch').value=type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة';
  if(type==='destination')toggleRouteSelector(false);
@@ -806,6 +811,7 @@ function updateEstimate(){
 
 /* إعادة ضبط الخريطة */
 function resetMap(){
+ mapSelectionMode=null;el('customerSheet').classList.remove('map-selecting');
  if(startMarker){map.removeLayer(startMarker);startMarker=null}
  if(endMarker){map.removeLayer(endMarker);endMarker=null}
  if(route){map.removeLayer(route);route=null}
