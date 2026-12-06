@@ -1774,9 +1774,11 @@ async function calculateDriverEta(driverPoint,pickupPoint){
 
 /* وضع السائق وزر استقبال الرحلات */
 let driverAccepting=false;
-let presenceWatch=null,presenceLastWrite=0,presenceGeneration=0,presenceQueue=Promise.resolve();
+let presenceWatch=null,presenceTimer=null,presenceLastWrite=0,presenceGeneration=0,presenceQueue=Promise.resolve(),presencePolling=false;
 function stopDriverPresence(remove=true){
  presenceGeneration++;
+ if(presenceTimer!==null){clearInterval(presenceTimer);presenceTimer=null;}
+ presencePolling=false;
  if(presenceWatch!==null){navigator.geolocation.clearWatch(presenceWatch);presenceWatch=null;}
  const uid=user?.uid;
  if(remove&&uid&&profile?.role==='driver'){
@@ -1785,19 +1787,29 @@ function stopDriverPresence(remove=true){
  return presenceQueue;
 }
 function startDriverPresence(){
- if(!user||profile?.role!=='driver'||profile.approved!==true||!driverAccepting||presenceWatch!==null)return;
+ if(!user||profile?.role!=='driver'||profile.approved!==true||!driverAccepting||presenceTimer!==null)return;
  if(!navigator.geolocation){message('driverStatus','تحديد الموقع غير متاح على هذا الجهاز.');return}
  const uid=user.uid,generation=++presenceGeneration;
+ const active=()=>generation===presenceGeneration&&user?.uid===uid&&driverAccepting&&profile?.role==='driver'&&profile.approved===true;
  presenceLastWrite=0;
- presenceWatch=navigator.geolocation.watchPosition(position=>{
-  if(generation!==presenceGeneration||user?.uid!==uid||!driverAccepting)return;
-  const now=Date.now();if(now-presenceLastWrite<30000)return;
+ const save=position=>{
+  if(!active()||Date.now()-position.timestamp>30000)return;
+  const now=Date.now();if(now-presenceLastWrite<25000)return;
   presenceLastWrite=now;
   presenceQueue=presenceQueue.catch(()=>{}).then(()=>{
-   if(generation!==presenceGeneration||user?.uid!==uid||!driverAccepting)return;
+   if(!active()||Date.now()-position.timestamp>30000)return;
    return db.collection('driverPresence').doc(uid).set({lat:position.coords.latitude,lng:position.coords.longitude,available:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-  }).catch(e=>{presenceLastWrite=0;console.warn('Presence update:',e);message('driverStatus','تعذر تحديث موقع التوفر: '+e.message)});
- },error=>{if(generation===presenceGeneration){message('driverStatus','فعّل إذن الموقع لتحديد أقرب سائق.');console.warn('Presence GPS:',error)}},{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+  }).catch(e=>{if(active()){presenceLastWrite=0;console.warn('Presence update:',e);message('driverStatus','تعذر تحديث موقع التوفر: '+e.message)}});
+ };
+ const fail=error=>{if(active()){message('driverStatus','تعذر تحديث الموقع، تحقق من إذن الموقع والاتصال.');console.warn('Presence GPS:',error)}};
+ const poll=()=>{
+  if(!active()||presencePolling)return;
+  presencePolling=true;
+  navigator.geolocation.getCurrentPosition(p=>{if(active()){presencePolling=false;save(p)}},e=>{if(active()){presencePolling=false;fail(e)}},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+ };
+ presenceTimer=setInterval(poll,30000);
+ presenceWatch=navigator.geolocation.watchPosition(save,fail,{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+ poll();
 }
 
 function updateDriverAvailabilityButton(){
