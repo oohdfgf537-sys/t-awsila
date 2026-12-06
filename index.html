@@ -49,6 +49,15 @@ input,select{font-family:inherit}
 .search-clock-caption{font-size:12px;color:#776b74;margin:8px 0}
 .search-footnote{font-size:12px;color:#776b74;margin:4px 0 10px}
 #driverSearchCancel{width:100%;border:1px solid #f4c8da;border-radius:14px;padding:12px;background:#fff5f9;color:#c32b6c;font-weight:800}
+#driverSearchOverlay{top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(76%,290px);padding:12px;background:#fffffff2;border-radius:22px}
+#driverSearchOverlay .search-hero{width:150px;height:150px;order:-1}
+#driverSearchOverlay .search-orbit{background:conic-gradient(#e83e8c 0 65%,#fce7f0 65%);animation:searchSpin 1.8s linear infinite}
+#driverSearchOverlay .search-mascot{width:136px;height:136px;z-index:1}
+#driverSearchOverlay #driverSearchClock{display:none!important}
+#driverSearchOverlay .search-footnote{display:none}
+#driverSearchOverlay .mascot-wave{transform-origin:124px 83px;animation:mascotWave .85s ease-in-out infinite alternate}
+@keyframes mascotWave{from{transform:rotate(-13deg)}to{transform:rotate(15deg)}}
+@media(prefers-reduced-motion:reduce){#driverSearchOverlay .mascot-wave,#driverSearchOverlay .search-orbit{animation:none}}
 @keyframes searchSpin{to{transform:rotate(360deg)}}
 @keyframes searchCounter{to{transform:rotate(-360deg)}}
 @keyframes searchCarFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
@@ -253,9 +262,27 @@ input,select{font-family:inherit}
   <p id="driverSearchDetail">نبحث لك عن سائق متاح</p>
   <div class="search-hero">
    <div class="search-orbit" aria-hidden="true"></div>
-   <div id="driverSearchClock" aria-live="off">01:00</div>
+   <div id="driverSearchClock" hidden aria-hidden="true"></div>
+   <svg class="search-mascot" viewBox="0 0 180 180" aria-label="سائق مبتسم يلوح بيده">
+    <defs><linearGradient id="mascotPink" x2="0" y2="1"><stop stop-color="#ff8cbd"/><stop offset="1" stop-color="#e52279"/></linearGradient></defs>
+    <circle cx="90" cy="90" r="78" fill="#fff0f7"/>
+    <ellipse cx="90" cy="143" rx="67" ry="9" fill="#e9b8d0"/>
+    <path d="M32 107L49 79Q57 70 72 70H111Q126 72 139 106" fill="#a9c9df" stroke="#e83e8c" stroke-width="5"/>
+    <g><path d="M87 87Q87 67 108 65Q129 68 130 91L130 111H86Z" fill="#fff"/>
+    <rect x="102" y="60" width="12" height="14" rx="5" fill="#e8a47d"/>
+    <ellipse cx="108" cy="48" rx="22" ry="25" fill="#f4b58d"/>
+    <path d="M86 46Q78 20 103 20Q130 15 132 43L121 33Q104 45 89 36Z" fill="#493027"/>
+    <circle cx="100" cy="47" r="2.7" fill="#38252a"/><circle cx="116" cy="47" r="2.7" fill="#38252a"/>
+    <path d="M99 56Q108 70 118 56Z" fill="#74382e"/><path d="M102 57H115" stroke="white" stroke-width="3"/>
+    <g class="mascot-wave"><path d="M124 83Q140 75 143 56" stroke="#f4b58d" stroke-width="10" fill="none" stroke-linecap="round"/><ellipse cx="144" cy="50" rx="8" ry="10" fill="#f4b58d"/><path d="M138 48L134 37M142 43L141 30M147 43L149 31M151 47L157 37" stroke="#f4b58d" stroke-width="5" stroke-linecap="round"/></g></g>
+    <circle cx="48" cy="133" r="15" fill="#303039"/><circle cx="133" cy="133" r="15" fill="#303039"/>
+    <path d="M20 111Q26 99 52 98L78 91L132 98Q155 100 161 117L157 134H23Z" fill="url(#mascotPink)" stroke="#ce2168" stroke-width="2"/>
+    <path d="M25 112L49 106L43 118H25M135 107L153 112L155 119H139" fill="#fff9df"/>
+    <path d="M64 121H117L110 131H71Z" fill="#52253c"/>
+    <circle cx="48" cy="133" r="9" fill="#d9dce2"/><circle cx="133" cy="133" r="9" fill="#d9dce2"/>
+   </svg>
   </div>
-  <div class="search-clock-caption">يتجدد البحث تلقائياً كل 60 ثانية</div>
+  <div class="search-clock-caption">نواصل البحث تلقائياً</div>
   <p class="search-footnote">سيتم إبلاغك فور قبول أحد السائقين</p>
   <button id="driverSearchCancel" type="button" onclick="cancelPassengerSearchRide()">إلغاء الرحلة</button>
  </div>
