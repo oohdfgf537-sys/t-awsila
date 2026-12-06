@@ -367,10 +367,15 @@ input,select{font-family:inherit}
 
 <section id="login" class="panel">
  <div class="panel-head"><button class="circle" onclick="closeLogin()">←</button><h2 id="authTitle">تسجيل الدخول</h2></div>
- <div class="auth-switch">
-  <button id="loginTab" class="active" onclick="setAuthMode('login')">دخول</button>
-  <button id="registerTab" onclick="setAuthMode('register')">حساب جديد</button>
+ <div style="display:grid;gap:12px;margin:18px 0">
+ <button type="button" id="googleAuthButton" class="btn" style="background:#fff;color:#222;border:1px solid #ddd;display:flex;align-items:center;justify-content:center;gap:12px" onclick="signInGoogleFerrari()">
+ <svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.9-3.6 6.1-8.8 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.6l-6.6-5c-1.8 1.2-3.9 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.4H5.8v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.9a12 12 0 0 1 0-7.8v-5.2H5.8a20 20 0 0 0 0 18.2Z"/><path fill="#EA4335" d="M24 11.7c3 0 5.7 1 7.8 3.1l5.8-5.8A19.3 19.3 0 0 0 24 4 20 20 0 0 0 5.8 14.9l6.8 5.2c1.6-4.8 6.1-8.4 11.4-8.4Z"/></svg>
+ المتابعة باستخدام Google</button>
+ <button type="button" class="btn" disabled aria-describedby="phoneComingSoon">☎ المتابعة برقم الهاتف</button>
+ <p id="phoneComingSoon" class="auth-help">الدخول بالهاتف قيد التجهيز الأمني.</p>
  </div>
+ <details id="legacyAuthDetails"><summary>دخول الحسابات الحالية والإدارة</summary>
+ <div class="auth-switch" hidden style="display:none"><button id="loginTab" type="button">دخول</button><button id="registerTab" type="button">حساب جديد</button></div>
  <label>البريد الإلكتروني</label>
  <input id="email" type="email" placeholder="example@gmail.com" autocomplete="email" dir="ltr">
  <label>كلمة المرور</label>
@@ -378,7 +383,8 @@ input,select{font-family:inherit}
  <div id="confirmPasswordBox" class="hidden"><label>تأكيد كلمة المرور</label><input id="confirmPassword" type="password" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password"></div>
  <button class="btn" id="authButton" onclick="submitAuth()">تسجيل الدخول</button>
  <button id="forgotButton" class="menuitem" onclick="resetPassword()">نسيت كلمة المرور؟</button>
- <p class="auth-help">استخدم بريدك الإلكتروني وكلمة المرور للدخول إلى فيراري. لا حاجة إلى رسائل SMS.</p>
+ <p class="auth-help">للحسابات الحالية فقط، حتى يتم ربطها بطريقة الدخول الجديدة.</p>
+ </details>
  <p class="msg" id="message"></p>
  <details id="privatePhoneTest" style="margin-top:16px">
  <summary>اختبار التحقق بالهاتف (خاص)</summary>
@@ -801,7 +807,7 @@ function resetMap(){
 
 /* تسجيل الدخول وإنشاء الحساب */
 function showLogin(mode='login'){
- openApp();closePanels();toggleMenu(false);el('login').style.display='block';setAuthMode(mode);
+ openApp();closePanels();toggleMenu(false);el('login').style.display='block';el('legacyAuthDetails').open=false;setAuthMode('login');
 }
 function closeLogin(){el('login').style.display='none'}
 function closePanels(){
@@ -814,7 +820,14 @@ function setAuthMode(mode){
  el('confirmPasswordBox').classList.toggle('hidden',!isRegister);el('forgotButton').classList.toggle('hidden',isRegister);
  el('password').autocomplete=isRegister?'new-password':'current-password';message('message','');
 }
+async function signInGoogleFerrari(){
+ const button=el('googleAuthButton');if(button.disabled)return;button.disabled=true;
+ try{message('message','جارٍ تسجيل الدخول باستخدام Google...');await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await auth.signInWithPopup(provider);closeLogin();}
+ catch(e){message('message',e.code==='auth/account-exists-with-different-credential'?'لديك حساب سابق. ادخل بالطريقة القديمة أولاً.':('تعذر تسجيل الدخول باستخدام Google: '+(e.code||'خطأ غير معروف')));}
+ finally{button.disabled=false;}
+}
 async function submitAuth(){
+ if(authMode!=='login'){message('message','استخدم Google لإنشاء حساب جديد.');return;}
  const email=el('email').value.trim().toLowerCase(),password=el('password').value,msg=el('message');
  msg.textContent='';
  if(!email||!password){msg.textContent='أدخل البريد الإلكتروني وكلمة المرور.';return}
