@@ -1836,7 +1836,7 @@ async function toggleDriverAvailability(){
    dismissDriverAlert();
    message('driverStatus','تم إيقاف استقبال الرحلات. لن تصلك طلبات جديدة.');
   }
-  if(driverListener)loadPendingRides();
+  loadPendingRides();
  }catch(e){alert('تعذر تغيير حالة استقبال الرحلات: '+(e.code||'')+' — '+e.message)}
 }
 /* فتح وضع السائق على الخريطة بدلاً من لوحة كبيرة */
@@ -1961,7 +1961,8 @@ async function saveDriverInfo(){
 }
 function loadPendingRides(){
  const box=el('pendingRides');box.innerHTML='<p>جارٍ تحميل الطلبات...</p>';
- if(driverListener)driverListener();
+ if(driverListener){driverListener();driverListener=null;}
+ if(!driverAccepting){box.textContent='استقبال الرحلات متوقف.';dismissDriverAlert();return;}
  pendingFirstSnapshot=true;pendingRideIds=new Set();
  driverListener=db.collection('rides').where('status','==','pending').onSnapshot(snapshot=>{
   box.innerHTML='';
@@ -2116,7 +2117,20 @@ async function completeRide(rideId){
   if(!snap.exists||snap.data().driverId!==user.uid||snap.data().status!=='accepted'||snap.data().rideStarted!==true){
    alert('لا يمكن إنهاء الرحلة قبل بدء الرحلة.');return;
   }
-  await ref.update({status:'completed'});
+  const uid=user.uid,driverRef=db.collection('users').doc(uid),ledger=db.collection('commissionTransactions').doc(rideId);
+  const balance=await db.runTransaction(async tx=>{
+   const ride=await tx.get(ref),driver=await tx.get(driverRef);
+   const data=ride.data(),d=driver.data();
+   if(!data||data.driverId!==uid||data.status!=='accepted'||data.rideStarted!==true||!d||d.approved!==true||d.role!=='driver')throw Error('الرحلة غير قابلة للإنهاء.');
+   const fareMinor=Math.round(Number(data.price)*100),commissionMinor=Math.round(fareMinor/10),before=d.walletBalanceMinor??0;
+   if(!Number.isSafeInteger(fareMinor)||fareMinor<0||!Number.isSafeInteger(before))throw Error('بيانات المحفظة أو السعر غير صالحة.');
+   const after=before-commissionMinor;
+   tx.set(ledger,{rideId,driverId:uid,customerId:data.customerId,fareMinor,commissionMinor,rateBasisPoints:1000,balanceBeforeMinor:before,balanceAfterMinor:after,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   tx.update(driverRef,{walletBalanceMinor:after,lastCommissionRideId:rideId});
+   tx.update(ref,{status:'completed'});
+   return after;
+  });
+  if(user?.uid===uid&&profile)profile.walletBalanceMinor=balance;
   showCompletionExperience(snap.data(),rideId,'driver');
   stopDriverLocationSharing();
   if(passengerLiveMarker&&map){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
@@ -2144,6 +2158,7 @@ async function acceptRide(rideId){
    tx.update(driverRef,{driverAccepting:false});
   });
   driverAccepting=false;profile.driverAccepting=false;updateDriverAvailabilityButton();
+  loadPendingRides();dismissDriverAlert();
   await stopDriverPresence();
 
   startDriverLocationSharing(rideId);
