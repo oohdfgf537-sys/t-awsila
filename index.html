@@ -305,10 +305,10 @@ input,select{font-family:inherit}
   <p id="accountInfo">مرحباً بك</p>
   <button class="menuitem" type="button" onclick="enableFerrariNotifications()">🔔 تفعيل إشعارات فيراري</button>
   <button class="menuitem" onclick="showMyRides()">🚘 رحلاتي</button>
-  <button class="menuitem" onclick="showDriverPanel()">🚖 وضع السائق</button>
-  <button class="menuitem" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
+  <button class="menuitem" data-driver-only style="display:none" onclick="showDriverPanel()">🚖 وضع السائق</button>
+  <button class="menuitem" data-driver-only style="display:none" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
   <button class="menuitem" id="adminMenuButton" style="display:none" onclick="showAdminPanel()">🛡️ لوحة الإدارة <span id="adminMenuPending" hidden class="admin-pending-badge"></span></button>
-  <button class="menuitem" onclick="showDriverApplication()">📝 التسجيل كسائق</button>
+  <button class="menuitem" data-driver-only style="display:none" onclick="showDriverApplication()">📝 التسجيل كسائق</button>
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
   <button class="menuitem" onclick="showSupport()">الدعم والشكاوى</button><button class="menuitem" onclick="logout()">تسجيل الخروج</button>
  </aside>
@@ -2058,10 +2058,12 @@ async function acceptRide(rideId){
 function showDriverApplication(){
  toggleMenu(false);closePanels();
  if(!user){showLogin('login');return}
+ if(profile?.role!=='driver')return;
  el('appEmail').value=user.email||'';el('driverApplication').style.display='block';
 }
 async function submitDriverApplication(){
  if(!user){showLogin('login');return}
+ if(profile?.role!=='driver')return;
  const name=el('appName').value.trim(),email=user.email||'',vehicleType=el('appVehicle').value.trim(),msg=el('applicationMessage');
  if(!name||!vehicleType){msg.textContent='أكمل جميع البيانات أولاً.';return}
  try{
@@ -2076,6 +2078,8 @@ async function submitDriverApplication(){
 function toggleMenu(force){
  const menu=el('menu'),backdrop=el('menuBackdrop');
  const shouldOpen=force===undefined?!menu.classList.contains('open'):force;
+ const driverAccess=!!user&&profile?.role==='driver';
+ menu.querySelectorAll('[data-driver-only]').forEach(node=>{node.style.display=driverAccess?'':'none'});
  menu.classList.toggle('open',shouldOpen);
  backdrop.classList.toggle('open',shouldOpen);
 }
