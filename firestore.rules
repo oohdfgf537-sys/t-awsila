@@ -219,7 +219,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL"
           ])
-          && (!('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor >= 0)
+          && (!('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor > -3000)
         )
         || (
           approvedDriver()
