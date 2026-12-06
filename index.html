@@ -33,6 +33,7 @@ input,select{font-family:inherit}
 .brand{background:white;border-radius:25px;padding:11px 17px;box-shadow:0 3px 15px #0002;font-weight:bold;color:var(--pink);font-size:17px}
 .wallet{padding:12px 15px;border-radius:25px;background:white;box-shadow:0 3px 15px #0002;font-weight:bold;font-size:13px}
 .wallet b{color:var(--pink)}
+#driverWalletBadge[hidden]{display:none!important}
 .locate-btn{position:absolute;z-index:550;left:15px;top:78px;width:47px;height:47px;border-radius:50%;background:white;color:var(--pink);font-size:23px;box-shadow:0 3px 15px #0002}
 
 /* شاشة بحث FERRARI السينمائية */
@@ -246,7 +247,7 @@ input,select{font-family:inherit}
  <div class="top">
   <button class="circle" onclick="toggleMenu()">☰</button>
   <div class="brand">FERRARI</div>
-  <div class="wallet">رصيدي: <b>0 د.ل</b></div>
+  <div class="wallet" id="driverWalletBadge" hidden>رصيدي: <b>0 د.ل</b></div>
  </div>
  <button class="locate-btn" onclick="locateMe()">◎</button>
  <div class="map-hint" id="mapHint">حرّك الخريطة أو ابحث عن موقعك</div>
@@ -568,6 +569,7 @@ async function enableFerrariNotifications(){
 auth.onAuthStateChanged(async u=>{
  stopAdminAlerts();
  user=u;supervisorPermissions=[];
+ el("driverWalletBadge").hidden=true;
  if(u){
   try{
    await loadProfile();
@@ -1424,6 +1426,9 @@ async function submitCompletionRating(){
  }catch(e){alert('تعذر حفظ التقييم: '+(e.code||'')+' '+e.message);if(btn)btn.disabled=false;}
 }
 async function updateAccountInfo(){
+ const wallet=el("driverWalletBadge");
+ wallet.hidden=!(user&&profile?.role==="driver"&&profile.approved===true&&!isAdminUser);
+ if(!wallet.hidden)wallet.querySelector("b").textContent=(Number(profile.walletBalanceMinor||0)/100).toFixed(2)+" د.ل";
  if(!user||!db)return;
  try{const snap=await db.collection('users').doc(user.uid).collection('ratings').get();let total=0,count=0;snap.forEach(d=>{const n=Number(d.data().stars);if(n>=1&&n<=5){total+=n;count++;}});el('accountInfo').textContent='الحساب: '+(profile?.fullName||user.email||'')+(count?'  •  ⭐ '+(total/count).toFixed(1)+' ('+count+' تقييم)':'  •  لا توجد تقييمات بعد');}
  catch(e){el('accountInfo').textContent='الحساب: '+(profile?.fullName||user.email||'');console.warn('تعذر تحميل متوسط التقييم:',e);}
