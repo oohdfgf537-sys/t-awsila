@@ -518,7 +518,8 @@ let customerTripRoute=null,customerDestinationMarker=null,customerTripRouteAt=0,
 let activeDriverAlertRideId=null,driverAudioContext=null,driverAudioReady=false;
 
 firebase.initializeApp(firebaseConfig);
-auth=firebase.auth();db=firebase.firestore();storage=firebase.storage();
+auth=firebase.auth();db=firebase.firestore();
+try{if(typeof firebase.storage==='function')storage=firebase.storage();}catch(e){console.warn('Storage unavailable:',e);}
 // Preserve existing Firebase persistence on startup; choose it after role verification.
 async function enableFerrariNotifications(){
   try{
@@ -1206,7 +1207,8 @@ async function loadAdminDashboard(){
  }
 }
 async function viewDriverDocuments(uid){
- if(!user||(!isAdminUser&&!supervisorPermissions.includes('applications'))||!storage)return;
+ if(!user||!isAdminUser)return;
+ if(!storage){alert('خدمة تخزين المستندات غير متاحة حالياً.');return}
  const box=el('adminApplications');
  const card=Array.from(box.querySelectorAll('.admin-record')).find(x=>x.dataset.driverUid===uid);if(!card)return;
  let area=card.querySelector('.driver-documents-admin');if(!area){area=document.createElement('div');area.className='driver-documents-admin';card.append(area)}area.textContent='جارٍ تحميل المستندات...';
@@ -1775,6 +1777,7 @@ async function toggleDriverAvailability(){
 async function uploadDriverDocuments(){
  if(!user||profile?.role!=='driver'||profile.approved!==true){alert('رفع المستندات متاح للسائق المعتمد فقط.');return}
  const status=el('driverDocumentsStatus');
+ if(!storage){status.textContent='خدمة التخزين غير متاحة حالياً.';return}
  const fields=[['identity','docIdentity'],['driving_license','docDrivingLicense'],['vehicle_registration','docVehicleRegistration'],['vehicle_insurance','docVehicleInsurance']];
  const chosen=fields.map(([name,id])=>({name,file:el(id).files&&el(id).files[0]})).filter(x=>x.file);
  if(!chosen.length){status.textContent='اختر مستنداً واحداً على الأقل.';return}
