@@ -153,6 +153,22 @@ service cloud.firestore {
       }
     }
 
+    // Private driver availability for future server-side dispatch.
+    match /driverPresence/{uid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create, update: if approvedDriver() && request.auth.uid == uid
+        && request.resource.data.keys().hasAll(["lat","lng","available","updatedAt"])
+        && request.resource.data.keys().hasOnly(["lat","lng","available","updatedAt"])
+        && request.resource.data.lat is number
+        && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lng is number
+        && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+        && request.resource.data.available is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
     match /driverApplications/{userId} {
       allow create: if signedIn()
         && request.auth.uid == userId
