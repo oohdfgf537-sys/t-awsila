@@ -227,6 +227,7 @@ input,select{font-family:inherit}
 #customerSheet .route-box{background:#fff;border:1px solid #e8e4e8;border-radius:16px;padding:4px 10px}#customerSheet .location-line{min-height:48px;gap:8px}#customerSheet .location-input{height:44px;padding:8px 4px!important;font-size:14px!important;font-weight:600}#customerSheet .location-input::placeholder{color:#68636b}#customerSheet .location-symbol{width:26px;height:26px;font-size:12px;flex-shrink:0}#customerSheet .mini-action{min-width:40px;min-height:40px}#customerSheet .map-pick-actions{display:block;margin:7px 0}#customerSheet .map-pick-btn{width:100%;min-height:42px;background:#fff;border:0;box-shadow:none;padding:6px;font-size:13px}#customerSheet .section-title{margin:9px 0 7px;font-size:14px}#customerSheet .car-options{gap:7px}#customerSheet .car-option{min-height:100px;padding:8px 4px;border-radius:13px}#customerSheet .car-icon{height:46px;margin:0 auto 4px}#customerSheet .car-option strong{font-size:13px}#customerSheet .car-option small{font-size:11px;margin-top:3px}#customerSheet .car-coming-soon{font-size:10px;padding:2px 5px;margin:0 0 2px}#customerSheet .estimate{padding:7px 10px;margin-top:8px}#customerSheet .request{margin-top:8px;padding:12px;border-radius:12px;font-size:15px}#customerSheet .note{font-size:11px;margin:7px 0}#customerSheet .msg:empty{display:none}
 @media(min-width:750px){#customerSheet{width:360px;right:50%;left:auto;transform:translateX(50%);bottom:18px;max-height:calc(100% - 110px);border-radius:22px}}@media(max-width:749px){#customerSheet{max-height:65%;border-radius:22px 22px 0 0}}
 #customerSheet.map-selecting{display:none!important}
+#passengerNameDialog{border:0;border-radius:24px;padding:24px;width:min(340px,85vw);box-shadow:0 12px 50px #0003;direction:rtl;font-family:system-ui,Arial}#passengerNameDialog::backdrop{background:#25212a88}#passengerNameDialog input,#passengerNameDialog button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:12px;border:1px solid #ddd;font:inherit}#passengerNameDialog button{background:#ed1675;color:white;border:0}
 </style>
 </head>
 <body>
@@ -575,6 +576,7 @@ auth.onAuthStateChanged(async u=>{
    el('app').style.display='block';
    if(!isAdminUser&&profile?.role!=='supervisor')initMap();
    showHomeForRole();
+   requirePassengerName();
    if(!isAdminUser&&profile?.role!=='supervisor'&&map)setTimeout(restoreCustomerActiveRide,700);
   }catch(error){
    console.error('تعذر استعادة جلسة FERRARI:',error);
@@ -1423,13 +1425,14 @@ async function submitCompletionRating(){
 }
 async function updateAccountInfo(){
  if(!user||!db)return;
- try{const snap=await db.collection('users').doc(user.uid).collection('ratings').get();let total=0,count=0;snap.forEach(d=>{const n=Number(d.data().stars);if(n>=1&&n<=5){total+=n;count++;}});el('accountInfo').textContent='الحساب: '+(user.email||'')+(count?'  •  ⭐ '+(total/count).toFixed(1)+' ('+count+' تقييم)':'  •  لا توجد تقييمات بعد');}
- catch(e){el('accountInfo').textContent='الحساب: '+(user.email||'');console.warn('تعذر تحميل متوسط التقييم:',e);}
+ try{const snap=await db.collection('users').doc(user.uid).collection('ratings').get();let total=0,count=0;snap.forEach(d=>{const n=Number(d.data().stars);if(n>=1&&n<=5){total+=n;count++;}});el('accountInfo').textContent='الحساب: '+(profile?.fullName||user.email||'')+(count?'  •  ⭐ '+(total/count).toFixed(1)+' ('+count+' تقييم)':'  •  لا توجد تقييمات بعد');}
+ catch(e){el('accountInfo').textContent='الحساب: '+(profile?.fullName||user.email||'');console.warn('تعذر تحميل متوسط التقييم:',e);}
 }
 
 /* طلب الرحلة */
 async function requestRide(){
  if(!user){showLogin('login');return}
+ if(!requirePassengerName())return;
  el('app').classList.remove('ride-accepted');
  if(!start||!end){alert('حدد نقطة الانطلاق والوجهة أولاً');return}
  if(estimatedDistance===null||estimatedPrice===null){await calculateEstimate();if(estimatedDistance===null)return}
@@ -2104,5 +2107,8 @@ if("serviceWorker" in navigator){
  });
 }
 </script>
-</body>
+<dialog id="passengerNameDialog"><form id="passengerNameForm"><h2>أكمل بيانات حسابك</h2><p>أدخل اسمك الكامل لحفظه في حساب فيراري.</p><label for="passengerFullName">الاسم الكامل</label><input id="passengerFullName" required minlength="2" maxlength="80" autocomplete="name"><p id="passengerNameStatus" role="status"></p><button type="submit">حفظ ومتابعة</button><button type="button" onclick="document.getElementById('passengerNameDialog').close()">لاحقاً</button></form></dialog><script>
+function requirePassengerName(){if(!user||profile?.role!=='customer'||isAdminUser)return true;if(typeof profile.fullName==='string'&&profile.fullName.trim().length>=2)return true;const d=el('passengerNameDialog');if(!d.open){el('passengerFullName').value=user.displayName||'';el('passengerNameStatus').textContent='';d.showModal();}return false;}
+el('passengerNameForm').addEventListener('submit',async e=>{e.preventDefault();const uid=user?.uid,name=el('passengerFullName').value.trim();if(!uid||profile?.role!=='customer'||name.length<2||name.length>80)return;const b=e.currentTarget.querySelector('button[type=submit]');b.disabled=true;try{await db.collection('users').doc(uid).update({fullName:name});if(user?.uid!==uid)return;profile.fullName=name;el('passengerNameDialog').close();await updateAccountInfo();}catch(err){el('passengerNameStatus').textContent='تعذر حفظ الاسم. حاول مجدداً.';}finally{b.disabled=false;}});
+</script></body>
 </html>
