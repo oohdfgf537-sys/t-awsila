@@ -71,9 +71,9 @@ input,select{font-family:inherit}
 #app.driver-suspended #driverAvailabilityToggle{display:none!important}
 #app.driver-mode:has(#driverRideMapCard.visible) #driverAvailabilityToggle,#app.driver-mode.driver-trip-active #driverAvailabilityToggle{display:none!important}
 #driverPanel{display:none!important}
-#driverAvailabilityToggle{display:none;position:absolute;z-index:700;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px}
-#app.driver-mode #driverAvailabilityToggle{display:flex!important;position:fixed!important;z-index:9999!important;bottom:calc(18px + env(safe-area-inset-bottom))!important;left:50%!important;transform:translateX(-50%)!important}
-#driverAvailabilityToggle .availability-light{width:13px;height:13px;border-radius:50%;background:#9aa1a9;box-shadow:0 0 0 4px #9aa1a922}
+#driverAvailabilityToggle{display:none;position:relative;flex:0 0 auto;align-items:center;justify-content:center;gap:5px;padding:7px 9px;border:1px solid #d7dce2;border-radius:18px;background:#fff;color:#59616b;font-size:11px;font-weight:800;white-space:nowrap}
+#app.driver-mode #driverAvailabilityToggle{display:flex!important}
+#driverAvailabilityToggle .availability-light{width:8px;height:8px;border-radius:50%;background:#9aa1a9;box-shadow:0 0 0 4px #9aa1a922}
 #driverAvailabilityToggle.is-active{background:#eafff0;border-color:#18b957;color:#087c35;box-shadow:0 5px 22px #18b95733}
 #driverAvailabilityToggle.is-active .availability-light{background:#18c65a;box-shadow:0 0 0 5px #18c65a2b,0 0 14px #18c65a}
 #app.driver-mode #driverSearchOverlay{display:none!important}
@@ -230,6 +230,7 @@ input,select{font-family:inherit}
 @media(min-width:750px){#customerSheet{width:360px;right:50%;left:auto;transform:translateX(50%);bottom:18px;max-height:calc(100% - 110px);border-radius:22px}}@media(max-width:749px){#customerSheet{max-height:65%;border-radius:22px 22px 0 0}}
 #customerSheet.map-selecting{display:none!important}
 #passengerNameDialog{border:0;border-radius:24px;padding:24px;width:min(340px,85vw);box-shadow:0 12px 50px #0003;direction:rtl;font-family:system-ui,Arial}#passengerNameDialog::backdrop{background:#25212a88}#passengerNameDialog input,#passengerNameDialog button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:12px;border:1px solid #ddd;font:inherit}#passengerNameDialog button{background:#ed1675;color:white;border:0}
+#app.driver-mode .top{gap:5px;flex-wrap:wrap} #app.driver-suspended #driverAvailabilityToggle,#app.driver-mode:has(#driverRideMapCard.visible) #driverAvailabilityToggle,#app.driver-mode.driver-trip-active #driverAvailabilityToggle{display:none!important}
 </style>
 </head>
 <body>
@@ -249,11 +250,12 @@ input,select{font-family:inherit}
   <button class="circle" onclick="toggleMenu()">☰</button>
   <div class="brand">FERRARI</div>
   <div class="wallet" id="driverWalletBadge" hidden>رصيدي: <b>0 د.ل</b></div>
+  <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false" aria-label="تغيير حالة استقبال الرحلات"><span class="availability-light"></span><span id="driverAvailabilityText">غير نشط</span></button>
  </div>
  <button class="locate-btn" onclick="locateMe()">◎</button>
  <div class="map-hint" id="mapHint">حرّك الخريطة أو ابحث عن موقعك</div>
  <div id="liveRouteInfo" aria-live="polite"></div>
- <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false" style="display:none;position:fixed;z-index:99999;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:230px;padding:15px 24px;border:2px solid #d7dce2;border-radius:30px;background:#fff;color:#59616b;font-size:15px;font-weight:900;box-shadow:0 5px 22px #0002;align-items:center;justify-content:center;gap:10px"><span class="availability-light"></span><span id="driverAvailabilityText">إيقاف استقبال الرحلات</span></button>
+
  <div id="driverRideMapCard" aria-live="polite"></div>
  <div id="passengerDriverCard" aria-live="polite"></div>
  <div id="driverSearchOverlay" role="status" aria-live="polite">
@@ -1862,7 +1864,7 @@ function updateDriverAvailabilityButton(){
  button.style.display='flex';
  button.classList.toggle('is-active',driverAccepting);
  button.setAttribute('aria-pressed',String(driverAccepting));
- label.textContent=driverAccepting?'نشط — يستقبل الرحلات':'متوقف — لا يستقبل رحلات';
+ label.textContent=driverAccepting?'نشط':'غير نشط';
 }
 async function toggleDriverAvailability(){
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true)return;
