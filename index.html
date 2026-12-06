@@ -219,6 +219,13 @@ input,select{font-family:inherit}
 #completionRating .rating-hint{font-size:12px;color:#88717d;margin:5px 0}
 #completionRating .rating-save{margin-top:8px}
 
+
+/* Compact rider booking sheet */
+#customerSheet{box-sizing:border-box;padding:10px 16px calc(12px + env(safe-area-inset-bottom));max-height:72%;scrollbar-width:thin;scrollbar-color:#e7c5d5 transparent;font-family:system-ui,Arial,sans-serif;border:1px solid #f2e8ed;box-shadow:0 8px 36px #36212e20}
+#customerSheet .handle{display:none}#customerSheet .route-selector-toggle{width:44px;height:30px;margin:0 auto 4px;border:0;background:#f8f3f6;border-radius:16px;box-shadow:none}
+#customerSheet .sheet-heading{margin:0 0 10px}#customerSheet .sheet-heading h2{font-size:21px;font-weight:750;color:#25212a}#customerSheet .sheet-heading p{font-size:12px;margin:3px 0 0}
+#customerSheet .route-box{background:#fff;border:1px solid #e8e4e8;border-radius:16px;padding:4px 10px}#customerSheet .location-line{min-height:48px;gap:8px}#customerSheet .location-input{height:44px;padding:8px 4px!important;font-size:14px!important;font-weight:600}#customerSheet .location-input::placeholder{color:#68636b}#customerSheet .location-symbol{width:26px;height:26px;font-size:12px;flex-shrink:0}#customerSheet .mini-action{min-width:40px;min-height:40px}#customerSheet .map-pick-actions{display:block;margin:7px 0}#customerSheet .map-pick-btn{width:100%;min-height:42px;background:#fff;border:0;box-shadow:none;padding:6px;font-size:13px}#customerSheet .section-title{margin:9px 0 7px;font-size:14px}#customerSheet .car-options{gap:7px}#customerSheet .car-option{min-height:100px;padding:8px 4px;border-radius:13px}#customerSheet .car-icon{height:46px;margin:0 auto 4px}#customerSheet .car-option strong{font-size:13px}#customerSheet .car-option small{font-size:11px;margin-top:3px}#customerSheet .car-coming-soon{font-size:10px;padding:2px 5px;margin:0 0 2px}#customerSheet .estimate{padding:7px 10px;margin-top:8px}#customerSheet .request{margin-top:8px;padding:12px;border-radius:12px;font-size:15px}#customerSheet .note{font-size:11px;margin:7px 0}#customerSheet .msg:empty{display:none}
+@media(min-width:750px){#customerSheet{width:360px;right:18px;bottom:18px;max-height:calc(100% - 110px);border-radius:22px}}@media(max-width:749px){#customerSheet{max-height:65%;border-radius:22px 22px 0 0}}
 </style>
 </head>
 <body>
@@ -307,7 +314,7 @@ input,select{font-family:inherit}
  <div class="sheet" id="customerSheet">
    <button type="button" id="routeSelectorToggle" class="route-selector-toggle" aria-label="إخفاء اختيار المواقع" aria-expanded="true" title="إخفاء أو إظهار اختيار المواقع" onclick="toggleRouteSelector()">⌃</button>
   <div class="handle"></div>
-  <div class="sheet-heading"><div><h2>إلى أين نذهب؟</h2><p>اختر موقع الانطلاق والوجهة</p></div><div class="car-logo">🚘</div></div>
+  <div class="sheet-heading"><div><h2>إلى أين نذهب؟</h2><p>اختر موقع الانطلاق والوجهة</p></div></div>
   <div class="route-box">
    <div class="location-line pickup-line">
     <span class="location-symbol pick-symbol">●</span>
@@ -327,7 +334,7 @@ input,select{font-family:inherit}
   </div>
   <div id="pickupResults" class="search-results"></div>
   <div id="destinationResults" class="search-results"></div>
-  <div class="section-title">اختر نوع الرحلة</div>
+  <div class="section-title">اختر سيارتك</div>
   <div class="car-options">
    <button class="car-option selected" id="carStandard" onclick="selectCar('standard')">
     <span class="car-icon"><img src="./assets/cars/ferrari-eco.jpg" alt="سيارة اقتصادية حمراء من الأمام" loading="lazy"></span>
