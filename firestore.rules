@@ -116,7 +116,13 @@ service cloud.firestore {
           && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
       allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId"]))
-        || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate();
+        || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
+        || (signedIn() && request.auth.uid == userId
+          && resource.data.role == "customer"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["fullName"])
+          && request.resource.data.fullName is string
+          && request.resource.data.fullName.size() >= 2
+          && request.resource.data.fullName.size() <= 80);
       allow delete: if isAdmin();
 
       match /ratings/{ratingId} {
