@@ -309,7 +309,7 @@ input,select{font-family:inherit}
   <button class="menuitem" data-driver-only style="display:none" onclick="showDriverPanel()">🚖 وضع السائق</button>
   <button class="menuitem" data-driver-only style="display:none" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
   <button class="menuitem" id="adminMenuButton" style="display:none" onclick="showAdminPanel()">🛡️ لوحة الإدارة <span id="adminMenuPending" hidden class="admin-pending-badge"></span></button>
-  <button class="menuitem" data-driver-only style="display:none" onclick="showDriverApplication()">📝 التسجيل كسائق</button>
+  <button class="menuitem" id="driverApplicationMenu" style="display:none" onclick="showDriverApplication()">📝 طلب الانضمام كسائق</button>
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
   <button class="menuitem" onclick="showSupport()">الدعم والشكاوى</button><button class="menuitem" onclick="logout()">تسجيل الخروج</button>
  </aside>
@@ -447,13 +447,6 @@ input,select{font-family:inherit}
  <label>رقم الهاتف للتواصل مع الراكب</label><input id="driverPhone" type="tel" placeholder="أدخل رقم هاتفك مع مفتاح الدولة">
  <label>صورة السائق</label><input id="driverPhotoFile" type="file" accept="image/*" onchange="previewDriverPhoto(event)"><img id="driverPhotoPreview" alt="صورة السائق">
  <button class="btn" onclick="saveDriverInfo()">حفظ بياناتي</button>
-<div style="margin-top:22px;padding:16px;border:1px solid #f3c5d9;border-radius:18px;background:#fff7fb">
-<h3 style="color:#be185d">مستندات السائق</h3><p>صور واضحة أو PDF، بحد أقصى 8 ميجابايت لكل ملف.</p>
-<label>صورة الهوية</label><input id="docIdentity" type="file" accept="image/*,application/pdf">
-<label>رخصة القيادة</label><input id="docDrivingLicense" type="file" accept="image/*,application/pdf">
-<label>رخصة السيارة</label><input id="docVehicleRegistration" type="file" accept="image/*,application/pdf">
-<label>تأمين السيارة</label><input id="docVehicleInsurance" type="file" accept="image/*,application/pdf">
-<button class="btn" type="button" onclick="uploadDriverDocuments()">رفع المستندات بأمان</button><p id="driverDocumentsStatus" class="msg" role="status"></p></div>
 </section>
 <section id="supportPanel" class="panel"><h2>الدعم والشكاوى</h2><button type="button" onclick="closePanels()">رجوع</button><form id="supportForm" onsubmit="sendSupport(event)"><input id="supportSubject" placeholder="عنوان الشكوى" maxlength="100" required><textarea id="supportMessage" placeholder="تفاصيل الشكوى" maxlength="2000" required></textarea><input id="supportRide" placeholder="معرف الرحلة (اختياري)" maxlength="150"><button class="btn" type="submit">إرسال الشكوى</button></form><p id="supportNotice" role="status"></p><div id="supportList"></div></section><section id="supervisorPanel" style="display:none;position:fixed;inset:0;z-index:9500;background:#fff;color:#333;overflow:auto;padding:20px"><h2>لوحة المشرف FERRARI</h2><button onclick="logout()">تسجيل الخروج</button><div id="supervisorTasks"></div><div id="supervisorRecords"></div></section><section id="adminPanel" class="panel">
 <style>
@@ -483,7 +476,13 @@ input,select{font-family:inherit}
  <input id="appName" placeholder="الاسم الكامل">
  <input id="appEmail" type="email" placeholder="البريد الإلكتروني">
  <input id="appVehicle" placeholder="نوع السيارة">
- <button class="btn" onclick="submitDriverApplication()">إرسال طلب التسجيل</button>
+ <h3>المستندات المطلوبة</h3><p>صور JPG أو PNG أو WEBP، حتى 5 ميجابايت لكل صورة. يمكن استكمال الرفع لاحقاً قبل الموافقة.</p><label for="join-personal-photo">الصورة الشخصية</label><input id="join-personal-photo" type="file" accept="image/jpeg,image/png,image/webp">
+<label for="join-identity-front">الهوية الأمامية</label><input id="join-identity-front" type="file" accept="image/jpeg,image/png,image/webp">
+<label for="join-identity-back">الهوية الخلفية</label><input id="join-identity-back" type="file" accept="image/jpeg,image/png,image/webp">
+<label for="join-driving-license">رخصة القيادة</label><input id="join-driving-license" type="file" accept="image/jpeg,image/png,image/webp">
+<label for="join-vehicle-license">رخصة السيارة</label><input id="join-vehicle-license" type="file" accept="image/jpeg,image/png,image/webp">
+<label for="join-vehicle-front">السيارة من الأمام</label><input id="join-vehicle-front" type="file" accept="image/jpeg,image/png,image/webp">
+<label for="join-vehicle-back">السيارة من الخلف</label><input id="join-vehicle-back" type="file" accept="image/jpeg,image/png,image/webp"><button id="joinSubmit" class="btn" onclick="submitDriverApplication()">إرسال الطلب والمستندات</button>
  <p id="applicationMessage" class="msg"></p>
 </section>
 
@@ -1206,15 +1205,22 @@ async function loadAdminDashboard(){
   message('adminMessage','تعذر تحميل البيانات. تحقق من قواعد Firestore وصلاحية حساب الإدارة: '+(e.code||'')+' '+e.message);
  }
 }
+const JOIN_SLOTS=[["personal-photo","الصورة الشخصية"],["identity-front","الهوية الأمامية"],["identity-back","الهوية الخلفية"],["driving-license","رخصة القيادة"],["vehicle-license","رخصة السيارة"],["vehicle-front","السيارة من الأمام"],["vehicle-back","السيارة من الخلف"]];
+const DOC_API='https://ferrari-documents.oohdfgf537.workers.dev';
+async function docsRequest(path,options={}){
+ const account=user;if(!account)throw Error('سجل الدخول أولاً');
+ const token=await account.getIdToken();if(user?.uid!==account.uid)throw Error('تغير الحساب');
+ const res=await fetch(DOC_API+path,{...options,redirect:'error',cache:'no-store',credentials:'omit',headers:{...options.headers,Authorization:'Bearer '+token}});
+ if(!res.ok){let err;try{err=(await res.json()).error}catch{}throw Error(err||('HTTP '+res.status))}
+ return res;
+}
+async function listJoinDocs(uid){return (await (await docsRequest('/documents/'+encodeURIComponent(uid))).json()).documents||[]}
 async function viewDriverDocuments(uid){
  if(!user||!isAdminUser)return;
- if(!storage){alert('خدمة تخزين المستندات غير متاحة حالياً.');return}
- const box=el('adminApplications');
- const card=Array.from(box.querySelectorAll('.admin-record')).find(x=>x.dataset.driverUid===uid);if(!card)return;
- let area=card.querySelector('.driver-documents-admin');if(!area){area=document.createElement('div');area.className='driver-documents-admin';card.append(area)}area.textContent='جارٍ تحميل المستندات...';
- try{const result=await storage.ref('privateDriverDocs/'+uid).listAll();area.replaceChildren();if(!result.items.length){area.textContent='لم يرفع السائق مستندات بعد.';return}
- for(const item of result.items){const url=await item.getDownloadURL(),link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=({identity:'الهوية',driving_license:'رخصة القيادة',vehicle_registration:'رخصة السيارة',vehicle_insurance:'تأمين السيارة'}[item.name]||item.name);link.style.display='block';link.style.margin='8px 0';area.append(link)}
- }catch(e){area.textContent='تعذر عرض المستندات: '+(e.code||e.message)}
+ const card=Array.from(el('adminApplications').querySelectorAll('.admin-record')).find(x=>x.dataset.driverUid===uid);if(!card)return;
+ let area=card.querySelector('.driver-documents-admin');if(!area){area=document.createElement('div');area.className='driver-documents-admin';card.append(area)}
+ area.textContent='جارٍ تحميل المستندات...';
+ try{const docs=await listJoinDocs(uid);area.replaceChildren();for(const [slot,label] of JOIN_SLOTS){const p=document.createElement('p');p.textContent=label+' — '+(docs.some(d=>d.type===slot)?'مرفق':'ناقص');area.append(p);if(!docs.some(d=>d.type===slot))continue;const btn=document.createElement('button');btn.type='button';btn.textContent='تنزيل '+label;btn.onclick=async()=>{if(!isAdminUser)return;btn.disabled=true;try{const res=await docsRequest('/document/'+encodeURIComponent(uid)+'/'+slot);const blob=await res.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=slot;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){alert(e.message)}finally{btn.disabled=false}};area.append(btn)}}catch(e){area.textContent='تعذر عرض المستندات: '+e.message}
 }
 function renderAdminApplications(items){
  const box=el('adminApplications');
@@ -1315,6 +1321,7 @@ async function reviewDriverApplication(uid,approve){
   const app=appSnap.data()||{};
   const batch=db.batch();
   if(approve){
+   const docs=await listJoinDocs(uid);if(!JOIN_SLOTS.every(([slot])=>docs.some(d=>d.type===slot)))throw Error('لا يمكن قبول الطلب قبل اكتمال المستندات السبعة.');
    batch.set(db.collection('users').doc(uid),{email:app.email||'',role:'driver',approved:true,driverName:app.name||'',vehicleType:app.vehicleType||''},{merge:true});
    batch.update(appRef,{status:'approved',reviewedAt:firebase.firestore.FieldValue.serverTimestamp(),reviewedBy:user.uid});
   }else{
@@ -1774,18 +1781,6 @@ async function toggleDriverAvailability(){
   if(driverListener)loadPendingRides();
  }catch(e){alert('تعذر تغيير حالة استقبال الرحلات: '+(e.code||'')+' — '+e.message)}
 }
-async function uploadDriverDocuments(){
- if(!user||profile?.role!=='driver'||profile.approved!==true){alert('رفع المستندات متاح للسائق المعتمد فقط.');return}
- const status=el('driverDocumentsStatus');
- if(!storage){status.textContent='خدمة التخزين غير متاحة حالياً.';return}
- const fields=[['identity','docIdentity'],['driving_license','docDrivingLicense'],['vehicle_registration','docVehicleRegistration'],['vehicle_insurance','docVehicleInsurance']];
- const chosen=fields.map(([name,id])=>({name,file:el(id).files&&el(id).files[0]})).filter(x=>x.file);
- if(!chosen.length){status.textContent='اختر مستنداً واحداً على الأقل.';return}
- for(const x of chosen){if(x.file.size>8*1024*1024){status.textContent='حجم الملف يتجاوز 8 ميجابايت.';return}if(!(/^image\/(jpeg|png|webp)$/i.test(x.file.type)||x.file.type==='application/pdf')){status.textContent='استخدم صورة JPG أو PNG أو WEBP أو ملف PDF.';return}}
- status.textContent='جارٍ رفع المستندات...';
- try{for(const x of chosen){await storage.ref('privateDriverDocs/'+user.uid+'/'+x.name).put(x.file,{contentType:x.file.type,customMetadata:{ownerUid:user.uid,documentType:x.name}})}status.textContent='تم رفع المستندات بنجاح.';chosen.forEach(x=>{const field=fields.find(f=>f[0]===x.name);el(field[1]).value=''})}
- catch(e){status.textContent='تعذر رفع المستندات: '+(e.code||'')+' — '+e.message}
-}
 /* فتح وضع السائق على الخريطة بدلاً من لوحة كبيرة */
 function showDriverSettings(){
  toggleMenu(false);closePanels();
@@ -2095,20 +2090,24 @@ async function acceptRide(rideId){
 function showDriverApplication(){
  toggleMenu(false);closePanels();
  if(!user){showLogin('login');return}
- if(profile?.role!=='driver')return;
+ if(profile?.role!=='customer'||isAdminUser)return;
  el('appEmail').value=user.email||'';el('driverApplication').style.display='block';
 }
 async function submitDriverApplication(){
- if(!user){showLogin('login');return}
- if(profile?.role!=='driver')return;
- const name=el('appName').value.trim(),email=user.email||'',vehicleType=el('appVehicle').value.trim(),msg=el('applicationMessage');
- if(!name||!vehicleType){msg.textContent='أكمل جميع البيانات أولاً.';return}
+ if(!user||profile?.role!=='customer'||isAdminUser)return;
+ const uid=user.uid, name=el('appName').value.trim(),email=user.email||'',vehicleType=el('appVehicle').value.trim(),msg=el('applicationMessage'),btn=el('joinSubmit');
+ btn.disabled=true;
  try{
-  const ref=db.collection('driverApplications').doc(user.uid),old=await ref.get();
-  if(old.exists){msg.textContent='لديك طلب تسجيل سابق. انتظر مراجعة الإدارة.';return}
-  await ref.set({name,email,vehicleType,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-  msg.textContent='تم إرسال طلبك بنجاح. سيُراجع من الإدارة.';
- }catch(e){msg.textContent='تعذر إرسال الطلب: '+(e.code||'')+' — '+e.message}
+ const check=await (await docsRequest('/auth-check')).json();if(!check.uploadEnabled)throw Error('خدمة المستندات غير مفعلة حالياً');
+ const ref=db.collection('driverApplications').doc(uid),old=await ref.get();
+ if(old.exists&&old.data().status!=='pending')throw Error('تمت مراجعة طلبك سابقاً. تواصل مع الإدارة.');
+ const existing=old.exists?await listJoinDocs(uid):[];
+ const pending=JOIN_SLOTS.filter(([slot])=>!existing.some(x=>x.type===slot));
+ for(const [slot,label] of pending){const file=el('join-'+slot).files[0];if(!file)throw Error('اختر '+label);if(file.size>5*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('صورة غير صالحة: '+label)}
+ if(!old.exists){if(!name||!vehicleType)throw Error('أكمل الاسم ونوع السيارة');await ref.set({name,email,vehicleType,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()})}
+ for(const [slot,label] of pending){if(user?.uid!==uid)throw Error('تغير الحساب');const file=el('join-'+slot).files[0];msg.textContent='جارٍ رفع '+label;await docsRequest('/upload/'+slot,{method:'PUT',headers:{'Content-Type':file.type},body:file});el('join-'+slot).value=''}
+ msg.textContent='تم إرسال الطلب والمستندات. انتظر مراجعة الإدارة.';
+ }catch(e){msg.textContent='تعذر إكمال الطلب: '+e.message+' — يمكنك المحاولة مجدداً.'}finally{btn.disabled=false}
 }
 
 /* فتح وإغلاق القائمة الجانبية */
@@ -2117,6 +2116,7 @@ function toggleMenu(force){
  const shouldOpen=force===undefined?!menu.classList.contains('open'):force;
  const driverAccess=!!user&&profile?.role==='driver';
  menu.querySelectorAll('[data-driver-only]').forEach(node=>{node.style.display=driverAccess?'':'none'});
+ el('driverApplicationMenu').style.display=user&&profile?.role==='customer'&&!isAdminUser?'':'none';
  menu.classList.toggle('open',shouldOpen);
  backdrop.classList.toggle('open',shouldOpen);
 }
