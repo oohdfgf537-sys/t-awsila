@@ -1715,7 +1715,8 @@ function syncDriverPhase(ride,id){
  if(passengerLiveMarker){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
  if(driverTarget)driverDestinationMarker=L.marker(driverTarget).addTo(map).bindPopup('الوجهة النهائية');
  }
- if(phase==='waiting'){el('liveRouteInfo').textContent='وصلت — بانتظار الراكب';el('liveRouteInfo').classList.add('visible');if(map&&driverCurrentPoint)map.setView(driverCurrentPoint,17);}
+ if(map){map.invalidateSize();const focus=driverCurrentPoint||driverTarget;if(focus)map.flyTo(focus,phase==='waiting'?18:17,{duration:.7});}
+ if(phase==='waiting'){el('liveRouteInfo').textContent='وصلت — بانتظار الراكب';el('liveRouteInfo').classList.add('visible');}
  else if(driverCurrentPoint&&driverTarget)calculatePassengerRoute(driverCurrentPoint,driverTarget);
 }
 async function calculatePassengerRoute(origin,target){
@@ -1732,7 +1733,7 @@ async function calculatePassengerRoute(origin,target){
  if(version!==driverRouteVersion)return;
  const first=!passengerLiveRoute;if(passengerLiveRoute)map.removeLayer(passengerLiveRoute);
  passengerLiveRoute=L.geoJSON(route.geometry,{style:{color,weight:6,opacity:.9}}).addTo(map);
- if(first)map.fitBounds(passengerLiveRoute.getBounds(),{padding:[65,100],maxZoom:16});
+ if(first)map.flyToBounds(passengerLiveRoute.getBounds(),{padding:[65,100],maxZoom:17,duration:.8});
  el('liveRouteInfo').textContent='المسار إلى '+label+' — '+Math.max(1,Math.ceil(route.duration/60))+' دقيقة تقريباً — '+(route.distance/1000).toFixed(1)+' كم';
  }catch(e){
  if(version!==driverRouteVersion)return;
@@ -2151,6 +2152,7 @@ async function completeRide(rideId){
   const balance=await db.runTransaction(async tx=>{
    const ride=await tx.get(ref),driver=await tx.get(driverRef);
    const data=ride.data(),d=driver.data();
+   if(data?.driverId===uid&&data.status==='completed')return d?.walletBalanceMinor??0;
    if(!data||data.driverId!==uid||data.status!=='accepted'||data.rideStarted!==true||!d||d.approved!==true||d.role!=='driver')throw Error('الرحلة غير قابلة للإنهاء.');
    const fareMinor=Math.round(Number(data.price)*100),commissionMinor=Math.round(fareMinor/10),before=d.walletBalanceMinor??0;
    if(!Number.isSafeInteger(fareMinor)||fareMinor<0||!Number.isSafeInteger(before))throw Error('بيانات المحفظة أو السعر غير صالحة.');
@@ -2161,7 +2163,7 @@ async function completeRide(rideId){
    return after;
   });
   if(user?.uid===uid&&profile)profile.walletBalanceMinor=balance;
-  showCompletionExperience(snap.data(),rideId,'driver');
+  try{await showCompletionExperience({...snap.data(),status:'completed'},rideId,'driver');}catch(uiError){console.error('Completion display:',uiError);showFerrariNotice('تم إنهاء الرحلة','تم حفظ الرحلة والعمولة بنجاح.');}
   stopDriverLocationSharing();
   if(passengerLiveMarker&&map){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
   alert('تم إنهاء الرحلة بنجاح.');
