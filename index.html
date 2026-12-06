@@ -1238,36 +1238,42 @@ function renderAdminApplications(items){
  });
 }
 function renderAdminUsers(items){
- renderAdminUserGroup(items.filter(u=>u.role==='driver'&&u.approved===true),'adminDrivers');
- renderAdminUserGroup(items.filter(u=>!(u.role==='driver'&&u.approved===true)),'adminUsers');
+ renderAdminUserGroup(items.filter(u=>u.role==='driver'),'adminDrivers');
+ renderAdminUserGroup(items.filter(u=>u.role!=='driver'),'adminUsers');
 }
 function renderAdminUserGroup(items,id){
  const box=el(id);
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
  box.innerHTML=items.map(u=>{
-  const approved=u.role==='driver'&&u.approved===true;
-  const action=u.id!==user.uid&&u.role!=='admin'?'<div class="admin-actions"><button class="'+(approved?'admin-reject':'admin-approve')+'" data-driver-uid="'+escapeHtml(u.id)+'" data-driver-approve="'+(approved?'0':'1')+'">'+(approved?'إزالة اعتماد السائق':'اعتماد كسائق')+'</button></div>':'';
-  return '<article class="admin-record"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>النوع:</b> '+escapeHtml(adminStatus(u.role||'customer'))+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.name||'—')+'</p><p><b>اعتماد السائق:</b> '+(approved?'نعم':'لا')+'</p><p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+action+'</article>';
+ const driver=u.role==='driver',approved=driver&&u.approved===true;
+ const action=driver&&u.id!==user.uid?'<div class="admin-actions"><button class="'+(approved?'admin-reject':'admin-approve')+'" data-driver-uid="'+escapeHtml(u.id)+'" data-driver-approve="'+(approved?'0':'1')+'">'+(approved?'إيقاف السائق مؤقتاً':'إعادة تفعيل السائق')+'</button><button class="admin-approve" data-driver-details="'+escapeHtml(u.id)+'">المستندات والإحصائيات</button></div>':'';
+ return '<article class="admin-record" data-managed-uid="'+escapeHtml(u.id)+'"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.fullName||u.name||'—')+'</p><p><b>السيارة:</b> '+escapeHtml(u.vehicleType||'—')+'</p><p><b>الحالة:</b> '+(driver?(approved?'معتمد':'موقوف مؤقتاً'):'راكب')+'</p><p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+action+'<div class="managed-details"></div></article>';
  }).join('');
  box.querySelectorAll('[data-driver-uid]').forEach(b=>b.addEventListener('click',()=>setDriverApproval(b.dataset.driverUid,b.dataset.driverApprove==='1')));
+ box.querySelectorAll('[data-driver-details]').forEach(b=>b.addEventListener('click',()=>showManagedDriver(b.dataset.driverDetails)));
+}
+async function showManagedDriver(uid){
+ if(!user||!isAdminUser)return;
+ const card=Array.from(el('adminDrivers').querySelectorAll('[data-managed-uid]')).find(x=>x.dataset.managedUid===uid);if(!card)return;
+ const area=card.querySelector('.managed-details');area.textContent='جارٍ تحميل البيانات...';
+ const add=t=>{const p=document.createElement('p');p.textContent=t;area.append(p)};
+ area.replaceChildren();
+ try{
+ const [rides,commissions,ratings]=await Promise.all([db.collection('rides').where('driverId','==',uid).where('status','==','completed').get(),db.collection('commissionTransactions').where('driverId','==',uid).get(),db.collection('users').doc(uid).collection('ratings').get()]);
+ const stars=ratings.docs.map(d=>d.data().stars).filter(n=>Number.isInteger(n)&&n>=1&&n<=5);
+ add('الرحلات المكتملة: '+rides.size);add('العمولات المسجلة: '+(commissions.docs.reduce((sum,d)=>sum+Number(d.data().commissionMinor||0),0)/100).toFixed(2)+' د.ل');add('متوسط التقييم: '+(stars.length?(stars.reduce((a,b)=>a+b,0)/stars.length).toFixed(1)+' / 5 ('+stars.length+')':'لا توجد تقييمات'));
+ }catch(e){add('تعذر تحميل الإحصائيات: '+e.message)}
+ try{const docs=await listJoinDocs(uid);for(const [slot,label] of JOIN_SLOTS){if(!docs.some(d=>d.type===slot)){add(label+' — غير مرفق');continue}const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='تنزيل '+label;btn.onclick=async()=>{if(!isAdminUser)return;btn.disabled=true;try{const res=await docsRequest('/document/'+encodeURIComponent(uid)+'/'+slot);const url=URL.createObjectURL(await res.blob());const link=document.createElement('a');link.href=url;link.download=slot;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){alert(e.message)}finally{btn.disabled=false}};area.append(btn)}}catch(e){add('تعذر تحميل المستندات: '+e.message)}
 }
 async function setDriverApproval(uid,approve){
  if(!user||!isAdminUser||uid===user.uid)return;
- if(!confirm(approve?'اعتماد هذا المستخدم كسائق؟':'إزالة اعتماد السائق مع حفظ حسابه ورصيده؟'))return;
+ if(!confirm(approve?'إعادة تفعيل السائق؟':'إيقاف السائق مؤقتاً مع حفظ حسابه ورصيده؟'))return;
  try{
-  if(!approve){
-   const active=await db.collection('rides').where('driverId','==',uid).where('status','==','accepted').limit(1).get();
-   if(!active.empty)throw new Error('يجب إنهاء الرحلة الحالية قبل إزالة الاعتماد.');
-  }
-  const ref=db.collection('users').doc(uid);
-  await db.runTransaction(async tx=>{
-   const snap=await tx.get(ref);
-   if(!snap.exists||snap.data().role==='admin')throw new Error('الحساب غير متاح للتعديل.');
-   tx.update(ref,{role:approve?'driver':'customer',approved:approve,driverAccepting:false});
-  });
-  await loadAdminDashboard();
-  message('adminMessage',approve?'تم اعتماد السائق.':'تمت إزالة الاعتماد مع حفظ الحساب والرصيد.');
- }catch(e){message('adminMessage','تعذر تعديل الاعتماد: '+e.message);}
+ if(!approve){const active=await db.collection('rides').where('driverId','==',uid).where('status','==','accepted').limit(1).get();if(!active.empty)throw Error('يجب إنهاء الرحلة الحالية أولاً.')}
+ const ref=db.collection('users').doc(uid);
+ await db.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists||snap.data().role!=='driver')throw Error('الحساب ليس حساب سائق');tx.update(ref,{approved:approve,driverAccepting:false})});
+ await loadAdminDashboard();message('adminMessage',approve?'تمت إعادة التفعيل.':'تم إيقاف السائق مع حفظ حسابه ورصيده.');
+ }catch(e){message('adminMessage','تعذر تعديل الاعتماد: '+e.message)}
 }
 function renderAdminWalletTopups(items){
  const box=el('adminWalletTopups');if(!box)return;
