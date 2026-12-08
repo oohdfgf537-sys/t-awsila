@@ -276,7 +276,29 @@ input,select{font-family:inherit}
 #app:has(#customerSheet[data-booking-view="home"]):not(.driver-account):not(.driver-mode) .locate-btn{top:auto;bottom:calc(105px + env(safe-area-inset-bottom))}
 #app:has(#customerSheet[data-booking-view="home"]) #mapHint{display:none}
 </style>
-</head>
+<style>
+#fareGrip,.fare-payment{display:none}
+#customerSheet[data-booking-view="fare"]{width:min(100%,480px);left:50%;right:auto;bottom:0;transform:translateX(-50%);height:58%;max-height:58%;padding:0 16px max(12px,env(safe-area-inset-bottom));border-radius:30px 30px 0 0;display:flex;flex-direction:column;overflow:hidden;transition:height .22s,max-height .22s;background:#fff}
+#customerSheet[data-booking-view="fare"].fare-expanded{height:83%;max-height:83%}
+#customerSheet[data-booking-view="fare"] #fareGrip{display:grid;place-items:center;flex:none;height:26px;background:white;touch-action:none;width:100%}
+#fareGrip span{width:46px;height:5px;background:#ccc;border-radius:9px}
+#customerSheet[data-booking-view="fare"] .section-title{display:none}
+#customerSheet[data-booking-view="fare"] .car-options{display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:0;flex:1;padding:5px 3px 10px}
+#customerSheet[data-booking-view="fare"] .car-option{display:grid;grid-template-columns:92px 1fr auto;align-items:center;text-align:right;gap:10px;min-height:82px;flex:none;background:#fff;border:0;padding:10px 8px;border-radius:22px;box-shadow:none}
+#customerSheet[data-booking-view="fare"] .car-option.selected{order:-1;grid-template-columns:120px 1fr;min-height:155px;border:1px solid #eee;box-shadow:0 3px 9px #0002;padding:14px}
+#customerSheet[data-booking-view="fare"] .car-icon{width:100%;height:65px;margin:0}
+#customerSheet[data-booking-view="fare"] .selected .car-icon{height:83px}
+#customerSheet[data-booking-view="fare"] .car-option strong{font-size:21px;color:#26242a}
+#customerSheet[data-booking-view="fare"] .car-option small{font-size:13px;color:#777}
+#customerSheet[data-booking-view="fare"] .fare-amount{font-size:20px;font-weight:750;white-space:nowrap;color:#27242a}
+#customerSheet[data-booking-view="fare"] .selected .fare-amount{grid-column:1/-1;text-align:center;font-size:29px}
+#customerSheet[data-booking-view="fare"] .car-coming-soon{position:absolute;top:0;right:5px;font-size:10px;padding:2px 5px}
+#customerSheet[data-booking-view="fare"] .estimate{display:none!important}
+#customerSheet[data-booking-view="fare"] .fare-payment{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #ddd;padding:12px 5px;flex:none}
+#customerSheet[data-booking-view="fare"] .request{flex:none;border-radius:40px;margin:0;background:#ed1675;color:white;min-height:50px;font-size:20px}
+#customerSheet[data-booking-view="fare"] .booking-edit{flex:none;font-size:12px;padding:3px}
+#customerSheet[data-booking-view="fare"] #status{font-size:11px;margin:4px 0;flex:none}
+</style></head>
 <body>
 <div id="ferrariNotice" role="status" aria-live="assertive"></div>
 <div id="ferrariCompletion" role="dialog" aria-modal="true" aria-labelledby="completionTitle"><div class="completion-card"><div class="completion-mark">✓</div><div style="color:#ed1675;font-size:11px;letter-spacing:3px;font-weight:900">FERRARI EXPERIENCE</div><h2 id="completionTitle">اكتملت رحلتك بنجاح</h2><p class="completion-sub">شكراً لاختيارك فيراري</p><div id="completionDetails"></div><div id="completionRating"></div><button type="button" onclick="closeCompletionExperience()">العودة إلى الخريطة</button></div></div>
@@ -389,15 +411,15 @@ input,select{font-family:inherit}
   <div id="destinationResults" class="search-results"></div>
 <div class="booking-saved"><div><button type="button" onclick="useBookingPlace('home')">⌂ المنزل</button><button type="button" onclick="editBookingPlace('home')" aria-label="حفظ المنزل">✎</button></div><div><button type="button" onclick="useBookingPlace('work')">▣ العمل</button><button type="button" onclick="editBookingPlace('work')" aria-label="حفظ العمل">✎</button></div><small>حدد موقعاً على الخريطة ثم اضغط قلم الحفظ</small></div>
 <button type="button" class="booking-edit" onclick="bookingView('search')">تعديل الانطلاق والوجهة ✎</button>
-  <div class="section-title">اختر سيارتك</div>
+  <button type="button" id="fareGrip" aria-label="توسيع أو تصغير فئات السيارات" aria-expanded="false"><span></span></button><div class="section-title">اختر سيارتك</div>
   <div class="car-options">
    <button class="car-option selected" id="carStandard" onclick="selectCar('standard')">
     <span class="car-icon"><img src="./assets/cars/ferrari-eco.jpg" alt="سيارة اقتصادية حمراء من الأمام" loading="lazy"></span>
-    <strong>اقتصادية</strong><small>السعر الأساسي</small>
+    <span class="fare-description"><strong>اقتصادية</strong><small>رحلات بأسعار معقولة</small></span><span class="fare-amount" id="fareStandard">-- د.ل</span>
    </button>
    <button class="car-option" id="carComfort" onclick="selectCar('comfort')">
     <span class="car-icon"><img src="./assets/cars/ferrari-comfort.jpg" alt="سيارة سيدان مريحة فضية من الأمام" loading="lazy"></span>
-    <strong>مريحة</strong><small>زيادة 25%</small>
+    <span class="fare-description"><strong>مريحة</strong><small>رحلات مريحة</small></span><span class="fare-amount" id="fareComfort">-- د.ل</span>
    </button>
    <button class="car-option" id="carFamily" onclick="selectCar('family')">
     <span class="car-coming-soon">قريباً</span>
@@ -414,14 +436,14 @@ input,select{font-family:inherit}
        <circle cx="23" cy="78" r="5" fill="#30343a"/><circle cx="97" cy="78" r="5" fill="#30343a"/>
       </svg>
      </span>
-    <strong>عائلية</strong><small>زيادة 50%</small>
+    <span class="fare-description"><strong>عائلية</strong><small>مساحة أكبر للعائلة</small></span><span class="fare-amount" id="fareFamily">-- د.ل</span>
    </button>
   </div>
   <div class="estimate" id="estimate">
    <div class="estimate-row"><span>المسافة المتوقعة</span><strong id="distanceText">-- كم</strong></div>
    <div class="estimate-row"><span>السعر التقريبي</span><strong class="estimate-price" id="priceText">-- د.ل</strong></div>
   </div>
-  <button class="request" id="requestButton" onclick="requestRide()">احسب السعر أولاً</button>
+  <div class="fare-payment"><strong>الدفع بواسطة:</strong><span>💵 نقداً</span></div><button class="request" id="requestButton" onclick="requestRide()">احسب السعر أولاً</button>
   <p class="note" id="status">حدد موقع الانطلاق والوجهة لعرض السعر والمسافة</p>
   <p class="msg" id="rideSearchStatus" aria-live="polite"></p>
  </div>
@@ -900,7 +922,7 @@ async function calculateEstimate(){
   message('status','تعذر حساب المسافة: '+e.message);button.textContent='إعادة حساب السعر';
  }finally{button.disabled=false}
 }
-function bookingView(view){const sheet=el("customerSheet");sheet.dataset.bookingView=view;sheet.classList.remove("route-selector-collapsed");}
+function bookingView(view){const sheet=el("customerSheet");if(view!=="fare"||sheet.dataset.bookingView!=="fare"){sheet.classList.remove("fare-expanded");el("fareGrip").setAttribute("aria-expanded","false");}sheet.dataset.bookingView=view;sheet.classList.remove("route-selector-collapsed");}
 function editBookingPlace(type){if(!end&&!start){alert("حدد المكان أولاً");return;}const p=end||start;const name=end?window.destinationName:window.pickupName;if(!confirm("حفظ "+(name||"الموقع المحدد")+"؟"))return;try{localStorage.setItem("ferrari-place-"+type,JSON.stringify({lat:p.lat,lng:p.lng,name:name||"مكان محفوظ"}));alert("تم الحفظ على هذا الجهاز");}catch{alert("تعذر الحفظ");}}
 function useBookingPlace(type){try{const p=JSON.parse(localStorage.getItem("ferrari-place-"+type)||"null");if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)){alert("حدد المكان ثم اضغط قلم الحفظ");return;}setPoint("destination",L.latLng(p.lat,p.lng),p.name);el("destinationSearch").value=p.name;if(start)calculateEstimate();else locateMe();}catch{alert("تعذر قراءة المكان المحفوظ");}}
 function updateEstimate(){
@@ -909,7 +931,8 @@ function updateEstimate(){
  estimatedPrice=Number((basePrice*carMultiplier()).toFixed(2));
  el('distanceText').textContent=estimatedDistance.toFixed(2)+' كم';
  el('priceText').textContent=estimatedPrice.toFixed(2)+' د.ل';
- el('estimate').style.display='block';el('requestButton').textContent='تأكيد طلب الرحلة';bookingView('fare');
+ [['Standard',1],['Comfort',1.25],['Family',1.5]].forEach(([id,m])=>el('fare'+id).textContent=(basePrice*m).toFixed(2)+' د.ل');
+ el('estimate').style.display='block';el('requestButton').textContent='طلب '+carName();bookingView('fare');
 }
 
 /* إعادة ضبط الخريطة */
@@ -2416,6 +2439,7 @@ async function logout(){
  }catch(e){alert('تعذر تسجيل الخروج: '+e.message)}
 }
 
+(()=>{const grip=el('fareGrip'),sheet=el('customerSheet');let y=null;function expand(v){sheet.classList.toggle('fare-expanded',v);grip.setAttribute('aria-expanded',String(v));}grip.addEventListener('pointerdown',e=>{y=e.clientY;grip.setPointerCapture(e.pointerId)});grip.addEventListener('pointerup',e=>{if(y===null)return;const d=e.clientY-y;y=null;expand(Math.abs(d)>18?d<0:!sheet.classList.contains('fare-expanded'));});grip.addEventListener('pointercancel',()=>{y=null});grip.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();expand(!sheet.classList.contains('fare-expanded'));}});})();
 /* تشغيل البحث التلقائي */
 setupSearch();
 
