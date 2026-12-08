@@ -1740,29 +1740,25 @@ function stopDriverRing(){
  try{if(navigator.vibrate)navigator.vibrate(0);}catch(e){}
 }
 function startDriverRing(){
- stopDriverRing();
+ if(driverRingTimer!==null)return;
  const pulse=()=>{
-  if(!activeDriverAlertRideId||!driverAccepting){stopDriverRing();return;}
-  try{if(navigator.vibrate)navigator.vibrate([350,150,350,150,350]);}catch(e){}
+  if(!activeDriverAlertRideId){stopDriverRing();return;}
+  try{if(navigator.vibrate)navigator.vibrate([350,120,350,120,350]);}catch(e){}
   try{
    if(!driverAudioReady)unlockDriverAudio();
-   const ctx=driverAudioContext;if(!ctx)return;
-   if(ctx.state!=='running'){ctx.resume().catch(()=>{});return;}
+   const ctx=driverAudioContext;if(!ctx||ctx.state!=='running')return;
    const t=ctx.currentTime;
-   const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.setValueAtTime(650,t);filter.frequency.exponentialRampToValueAtTime(3200,t+1.25);
-   const master=ctx.createGain();master.gain.setValueAtTime(0.0001,t);master.gain.exponentialRampToValueAtTime(0.24,t+0.12);master.gain.setValueAtTime(0.24,t+1.15);master.gain.exponentialRampToValueAtTime(0.0001,t+1.48);
-   filter.connect(master);master.connect(ctx.destination);
-   let remaining=4;
-   for(const [ratio,volume,type] of [[1,0.55,'sawtooth'],[2,0.22,'triangle'],[3,0.13,'sawtooth'],[0.5,0.2,'triangle']]){
-    const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type=type;gain.gain.value=volume;
-    osc.frequency.setValueAtTime(85*ratio,t);osc.frequency.exponentialRampToValueAtTime(185*ratio,t+0.55);osc.frequency.setValueAtTime(145*ratio,t+0.62);osc.frequency.exponentialRampToValueAtTime(340*ratio,t+1.25);osc.frequency.exponentialRampToValueAtTime(220*ratio,t+1.48);
-    osc.connect(gain);gain.connect(filter);driverRingNodes.push(osc);
-    osc.onended=()=>{driverRingNodes=driverRingNodes.filter(n=>n!==osc);try{osc.disconnect();gain.disconnect();if(--remaining===0){filter.disconnect();master.disconnect();}}catch(e){}};
-    osc.start(t);osc.stop(t+1.49);
-   }
-  }catch(e){}
+   [0,.28,.56,.84].forEach((delay,i)=>{
+    const osc=ctx.createOscillator(),gain=ctx.createGain(),at=t+delay;
+    osc.type='triangle';osc.frequency.value=i%2?1050:780;
+    gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.48,at+.025);gain.gain.setValueAtTime(.48,at+.18);gain.gain.exponentialRampToValueAtTime(.0001,at+.24);
+    osc.connect(gain);gain.connect(ctx.destination);driverRingNodes.push(osc);
+    osc.onended=()=>{driverRingNodes=driverRingNodes.filter(n=>n!==osc);try{osc.disconnect();gain.disconnect()}catch(e){}};
+    osc.start(at);osc.stop(at+.25);
+   });
+  }catch(e){console.warn('Driver ring unavailable',e)}
  };
- pulse();driverRingTimer=setInterval(pulse,1600);
+ pulse();driverRingTimer=setInterval(pulse,1250);
 }
 function notifyDriverNewRide(rideId,r){
  if(!driverAccepting||isDeclinedRide(rideId))return;
