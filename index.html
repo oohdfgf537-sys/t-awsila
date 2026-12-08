@@ -263,7 +263,7 @@ input,select{font-family:inherit}
  <div class="premium-orbit" aria-hidden="true"></div>
  <header class="premium-header"><span>🇱🇾 ليبيا</span><span>FERRARI</span></header>
  <div class="premium-hero">
- <div class="premium-mark" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M50 8C27 8 13 25 13 44c0 23 37 48 37 48s37-25 37-48C87 25 73 8 50 8Z" fill="white"/><path d="M32 44h36l-5-13H37Z" fill="#ed1675"/><rect x="27" y="42" width="46" height="18" rx="7" fill="#ed1675"/><circle cx="36" cy="58" r="5" fill="#ad1457"/><circle cx="64" cy="58" r="5" fill="#ad1457"/><path d="M32 48h7m22 0h7" stroke="white" stroke-width="3" stroke-linecap="round"/></svg></div>
+ <div class="welcome-map" aria-hidden="true"><svg viewBox="0 0 420 250"><path d="M86 34L122 41 146 63 175 64 194 48 219 39 249 47 273 33 303 42 305 176 320 194 320 219 247 219 181 183 151 198 107 175 81 126 91 90 77 65Z" fill="#fbd6e7" stroke="#eab2cb" stroke-width="2"/><path d="M101 54Q155 106 206 76T290 49M112 144Q180 100 254 165" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="6 8"/><circle cx="105" cy="48" r="5" fill="#ed1675"/><circle cx="270" cy="48" r="5" fill="#ed1675"/><text x="183" y="115" fill="#b96a90" font-size="19" text-anchor="middle">ليبيا</text></svg></div><div class="welcome-car" aria-hidden="true"><svg viewBox="0 0 360 145"><ellipse cx="180" cy="124" rx="153" ry="12" fill="#5a173b" opacity=".14"/><circle cx="79" cy="110" r="27" fill="#202129"/><circle cx="79" cy="110" r="16" fill="#aeb3ba"/><circle cx="279" cy="110" r="27" fill="#202129"/><circle cx="279" cy="110" r="16" fill="#aeb3ba"/><path d="M20 91Q27 73 83 68L126 33Q147 18 192 22L232 30 273 65Q328 71 342 91L338 112 310 117Q304 80 279 80T248 117H110Q105 80 79 80T48 117L20 111Z" fill="#d90024" stroke="#99001a" stroke-width="2"/><path d="M96 65L137 36Q159 27 184 30L190 64ZM199 31L228 37 258 65H199Z" fill="#263746"/><path d="M24 88Q100 66 183 74T334 87" fill="none" stroke="#ff6776" stroke-width="4"/><path d="M22 91L48 85 42 96 22 99M312 83L337 91 337 99 315 95" fill="#fff2d9"/><path d="M117 106H241L230 114H126Z" fill="#8c0018"/><path d="M190 70V102" stroke="#a3001c" stroke-width="2"/></svg></div>
  <div class="premium-wordmark">FERRARI</div><div class="premium-tag">مشاويرك • بطابع ليبي</div>
  <svg class="premium-route" viewBox="0 0 320 70" aria-hidden="true"><path d="M20 52C70 52 65 12 130 12S200 55 300 18" fill="none" stroke="#ffffff55" stroke-width="2" stroke-dasharray="5 7"/><circle cx="20" cy="52" r="5" fill="white"/><circle cx="300" cy="18" r="7" fill="white"/><circle r="5" fill="#fff"><animateMotion dur="4s" repeatCount="indefinite" path="M20 52C70 52 65 12 130 12S200 55 300 18"/></circle></svg>
  </div>
@@ -500,6 +500,25 @@ input,select{font-family:inherit}
 <style>
 #driverApplication{position:fixed!important;inset:0!important;width:100%!important;max-width:none!important;height:100dvh!important;max-height:none!important;transform:none!important;margin:0!important;border-radius:0!important;z-index:8500!important;overflow:auto!important;padding:20px max(20px,calc((100vw - 620px)/2)) 36px!important;background:#fff7fb;color:#382333;box-sizing:border-box}
 #driverApplication .join-hero{background:linear-gradient(135deg,#a91958,#ec4899);color:white;border-radius:24px;padding:24px;margin:16px 0}#driverApplication .join-hero h2{color:white;margin:12px 0}#driverApplication .join-hero p{color:white}#driverApplication .join-hero small{letter-spacing:2px}#driverApplication h3{color:#a91958;margin:24px 0 12px}#driverApplication .join-tile{position:relative;display:flex;align-items:center;gap:14px;background:white;border:1px solid #f1cfe0;border-radius:18px;padding:14px;margin:10px 0;cursor:pointer;overflow:hidden}#driverApplication .join-tile input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}#driverApplication .join-preview{display:grid;place-items:center;width:62px;height:62px;flex-shrink:0;border-radius:14px;background:#fce7f3;color:#be185d;font-size:28px;overflow:hidden}#driverApplication .join-preview img{width:100%;height:100%;object-fit:cover}#driverApplication .join-label{font-weight:bold}#driverApplication .join-label small{display:block;font-weight:normal;color:#806b79;margin-top:5px}#driverApplication .join-progress{background:white;padding:14px;border-radius:16px;color:#a91958}#driverApplication progress{display:block;width:100%;accent-color:#db2777;margin-top:8px}#driverApplication #joinSubmit{margin-top:18px;width:100%;border-radius:16px;padding:16px}
+
+#intro{background:#fff0f6;overflow:auto}
+.premium-welcome{background:linear-gradient(160deg,#fff 0%,#fff1f7 70%,#ffd7e8 100%);color:#c91662;min-height:100dvh}
+.premium-header{color:#c91662;padding:16px 24px 0}
+.premium-header span:first-child{background:#ffe2ef}
+.premium-hero{position:relative;min-height:300px;padding:12px 12px 16px;isolation:isolate}
+.welcome-map{position:absolute;inset:0;z-index:-1;display:grid;place-items:center;opacity:.85}
+.welcome-map svg{width:100%;max-height:100%}
+.welcome-car{width:min(86%,360px);animation:welcomeDrive 3s ease-in-out infinite}
+.welcome-car svg{display:block;width:100%}
+.premium-wordmark{margin-top:0;color:#c91662;font-size:clamp(38px,10vw,62px)}
+.premium-tag{color:#795366}
+.premium-route{display:none}
+.premium-panel{padding-top:12px}
+.premium-panel h1{font-size:25px}
+.premium-panel p{margin-bottom:12px}
+.premium-panel button{margin:7px 0}
+@keyframes welcomeDrive{0%,100%{transform:translateX(-8px)}50%{transform:translateX(8px) translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){.welcome-car{animation:none}}
 </style><section id="driverApplication" class="panel">
  <div class="panel-head"><button class="circle" onclick="closePanels()">←</button><h2>التسجيل كسائق</h2></div>
  <div class="join-hero"><small>FERRARI • DRIVE WITH US</small><h2>انضم إلى فريق فيراري</h2><p>ابدأ رحلتك معنا كسائق معتمد</p></div><h3>بياناتك الشخصية</h3><input id="appName" placeholder="الاسم الكامل">
