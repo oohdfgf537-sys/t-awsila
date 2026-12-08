@@ -427,7 +427,22 @@ input,select{font-family:inherit}
  <p class="auth-help">للحسابات الحالية فقط، حتى يتم ربطها بطريقة الدخول الجديدة.</p>
  </details>
  <p class="msg" id="message"></p>
- <details id="privatePhoneTest" style="margin-top:16px">
+ <details id="ferrariTurnstileTest" style="margin-top:16px">
+<summary>اختبار حماية تسجيل الهاتف (خاص)</summary>
+<p>اختبار الحماية فقط، دون إرسال رسالة أو تسجيل الدخول.</p>
+<div id="ferrariTurnstileWidget"></div>
+<button type="button" class="btn" id="ferrariTurnstileStart">بدء اختبار الحماية</button>
+<p id="ferrariTurnstileStatus" role="status"></p>
+</details>
+<script>
+(()=>{const panel=document.getElementById('ferrariTurnstileTest'),button=document.getElementById('ferrariTurnstileStart'),status=document.getElementById('ferrariTurnstileStatus');let widget=null,loading=false;
+function reset(){if(widget!==null&&window.turnstile){window.turnstile.remove(widget);widget=null;}button.disabled=false;}
+async function verify(token){try{const r=await fetch('https://ferrari-auth.oohdfgf537.workers.dev/turnstile-check',{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});const d=await r.json();status.textContent=r.ok&&d.turnstileVerified===true?'نجح اختبار الحماية دون إرسال رسالة.':'تعذر التحقق: '+(d.error||r.status);}catch{status.textContent='تعذر الاتصال بخادم الحماية';}finally{reset();}}
+function render(){if(!panel.open){reset();return;}try{widget=window.turnstile.render('#ferrariTurnstileWidget',{sitekey:'0x4AAAAAAGiETcDp-i5Bpein',action:'ferrari_auth_test',callback:verify,'error-callback':()=>{status.textContent='تعذر تحميل التحدي';reset();},'expired-callback':()=>{status.textContent='انتهت صلاحية التحدي';reset();}});}catch{status.textContent='تعذر تشغيل الحماية';reset();}}
+button.addEventListener('click',()=>{button.disabled=true;status.textContent='جارٍ التحقق...';if(window.turnstile){render();return;}if(loading)return;loading=true;const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.onload=()=>{loading=false;render();};script.onerror=()=>{loading=false;status.textContent='تعذر تحميل Turnstile';reset();script.remove();};document.head.appendChild(script);});
+panel.addEventListener('toggle',()=>{if(!panel.open)reset();});})();
+</script>
+<details id="privatePhoneTest" style="margin-top:16px">
  <summary>اختبار التحقق بالهاتف (خاص)</summary>
  <p>للمختبر فقط. لا ينشئ حساباً ولا يسجل الدخول. إرسال الرسالة مدفوع.</p>
  <label>مفتاح الاختبار الخاص</label><input id="ptKey" type="password" autocomplete="off" dir="ltr">
