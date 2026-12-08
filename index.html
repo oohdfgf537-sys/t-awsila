@@ -1642,8 +1642,8 @@ function unlockDriverAudio(){
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!AC)return;
   if(!driverAudioContext)driverAudioContext=new AC();
-  if(driverAudioContext.state==='suspended')driverAudioContext.resume();
-  driverAudioReady=true;
+  if(driverAudioContext.state!=='running')driverAudioContext.resume().then(()=>{driverAudioReady=driverAudioContext.state==='running';}).catch(()=>{});
+  driverAudioReady=driverAudioContext.state==='running';
  }catch(e){console.warn('Audio unavailable',e)}
 }
 function playDriverAlertSound(){
@@ -1671,7 +1671,8 @@ function bindFerrariAudioUnlock(){
   if('Notification' in window&&Notification.permission==='default'){
    try{Notification.requestPermission().catch(()=>{});}catch(e){}
   }
- },{once:true});
+ },{passive:true});
+ document.addEventListener('click',unlockDriverAudio,{capture:true,passive:true});
 }
 bindFerrariAudioUnlock();
 let driverRingTimer=null,driverRingNodes=[];
@@ -1689,7 +1690,7 @@ function startDriverRing(){
   try{
    if(!driverAudioReady)unlockDriverAudio();
    const ctx=driverAudioContext;if(!ctx)return;
-   if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+   if(ctx.state!=='running'){ctx.resume().catch(()=>{});return;}
    const t=ctx.currentTime;
    const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.setValueAtTime(650,t);filter.frequency.exponentialRampToValueAtTime(3200,t+1.25);
    const master=ctx.createGain();master.gain.setValueAtTime(0.0001,t);master.gain.exponentialRampToValueAtTime(0.24,t+0.12);master.gain.setValueAtTime(0.24,t+1.15);master.gain.exponentialRampToValueAtTime(0.0001,t+1.48);
@@ -1963,6 +1964,7 @@ function updateDriverAvailabilityButton(){
 async function toggleDriverAvailability(){
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true)return;
  const next=!driverAccepting;
+ if(next)unlockDriverAudio();
  try{
   await db.collection('users').doc(user.uid).set({driverAccepting:next},{merge:true});
   driverAccepting=next;profile.driverAccepting=next;updateDriverAvailabilityButton();
