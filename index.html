@@ -254,6 +254,28 @@ input,select{font-family:inherit}
 .ferrari-live-car{filter:drop-shadow(0 3px 3px #0006)}
 
 </style>
+<style>
+#whereTo,.booking-header,.booking-saved,.booking-edit{display:none}
+#customerSheet[data-booking-view="home"]{bottom:calc(16px + env(safe-area-inset-bottom));width:min(calc(100% - 32px),440px);left:50%;right:auto;transform:translateX(-50%);padding:0;border-radius:20px;overflow:hidden;box-shadow:0 6px 26px #30202b26}
+#customerSheet[data-booking-view="home"]>*{display:none!important}
+#customerSheet[data-booking-view="home"]>#whereTo{display:flex!important;align-items:center;justify-content:space-between;flex-direction:row;gap:16px;width:100%;padding:19px 23px;background:white;color:#29232c;font-size:25px;font-weight:800;text-align:right}
+#customerSheet[data-booking-view="search"]{inset:0;width:100%;max-height:none;height:100%;transform:none;border-radius:0;padding:calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;z-index:610;background:white}
+#customerSheet[data-booking-view="search"] .booking-header{display:flex;align-items:center;justify-content:space-between;font-size:22px;padding:4px 0 12px}
+.booking-header button{background:transparent;color:#27232b;font-size:32px;padding:0 12px}
+#customerSheet[data-booking-view="search"] .route-box{border:0;padding:0}
+#customerSheet[data-booking-view="search"] .location-line{border-radius:13px;padding:5px 12px;background:#f4f3f5}
+#customerSheet[data-booking-view="search"] .destination-line{border:2px solid #ed1675;background:white;margin-top:8px}
+#customerSheet[data-booking-view="search"] .map-pick-actions{order:20;margin-top:auto}
+#customerSheet[data-booking-view="search"] .booking-saved{display:block}
+.booking-saved>div{display:flex;justify-content:space-between;border-bottom:1px solid #eee;padding:9px 0}
+.booking-saved button{background:white;color:#d51c70;font-size:18px;padding:9px}
+.booking-saved small{display:block;color:#777;margin-top:12px}
+#customerSheet[data-booking-view="search"] :is(.route-selector-toggle,.sheet-heading,.section-title,.car-options,.estimate,.request){display:none!important}
+#customerSheet[data-booking-view="fare"] :is(.route-selector-toggle,.sheet-heading,.route-box,.map-pick-actions,.search-results){display:none!important}
+#customerSheet[data-booking-view="fare"] .booking-edit{display:block;background:#fff;color:#d51c70;padding:8px;width:100%;text-align:right}
+#app:has(#customerSheet[data-booking-view="home"]):not(.driver-account):not(.driver-mode) .locate-btn{top:auto;bottom:calc(105px + env(safe-area-inset-bottom))}
+#app:has(#customerSheet[data-booking-view="home"]) #mapHint{display:none}
+</style>
 </head>
 <body>
 <div id="ferrariNotice" role="status" aria-live="assertive"></div>
@@ -339,7 +361,9 @@ input,select{font-family:inherit}
   <button class="menuitem" onclick="showSupport()">الدعم والشكاوى</button><button class="menuitem" onclick="logout()">تسجيل الخروج</button>
  </aside>
 
- <div class="sheet" id="customerSheet">
+ <div class="sheet" id="customerSheet" data-booking-view="home">
+<button type="button" id="whereTo" onclick="bookingView('search');if(!start)locateMe();el('destinationSearch').focus()"> <span>إلى أين؟</span> <span aria-hidden="true">⌕</span></button>
+<div class="booking-header"><button type="button" onclick="bookingView('home')" aria-label="إغلاق">×</button><strong>وجهتك</strong><button type="button" onclick="el('pickupSearch').focus()" aria-label="تغيير الانطلاق">+</button></div>
    <button type="button" id="routeSelectorToggle" class="route-selector-toggle" aria-label="إخفاء اختيار المواقع" aria-expanded="true" title="إخفاء أو إظهار اختيار المواقع" onclick="toggleRouteSelector()">⌃</button>
   <div class="handle"></div>
   <div class="sheet-heading"><div><h2>إلى أين نذهب؟</h2><p>اختر موقع الانطلاق والوجهة</p></div></div>
@@ -363,6 +387,8 @@ input,select{font-family:inherit}
   </div>
   <div id="pickupResults" class="search-results"></div>
   <div id="destinationResults" class="search-results"></div>
+<div class="booking-saved"><div><button type="button" onclick="useBookingPlace('home')">⌂ المنزل</button><button type="button" onclick="editBookingPlace('home')" aria-label="حفظ المنزل">✎</button></div><div><button type="button" onclick="useBookingPlace('work')">▣ العمل</button><button type="button" onclick="editBookingPlace('work')" aria-label="حفظ العمل">✎</button></div><small>حدد موقعاً على الخريطة ثم اضغط قلم الحفظ</small></div>
+<button type="button" class="booking-edit" onclick="bookingView('search')">تعديل الانطلاق والوجهة ✎</button>
   <div class="section-title">اختر سيارتك</div>
   <div class="car-options">
    <button class="car-option selected" id="carStandard" onclick="selectCar('standard')">
@@ -831,6 +857,7 @@ function chooseOnMap(type){
  if(!map||isAdminUser||profile?.role==='driver')return;
  pickupGpsGeneration++;
  mapSelectionMode=type;
+ bookingView('search');
  el('customerSheet').classList.add('map-selecting');
  el('app').classList.add('manual-picking');
  el('manualPickerTitle').textContent=type==='pickup'?'حدد نقطة الانطلاق':'حدد الوجهة';
@@ -873,13 +900,16 @@ async function calculateEstimate(){
   message('status','تعذر حساب المسافة: '+e.message);button.textContent='إعادة حساب السعر';
  }finally{button.disabled=false}
 }
+function bookingView(view){const sheet=el("customerSheet");sheet.dataset.bookingView=view;sheet.classList.remove("route-selector-collapsed");}
+function editBookingPlace(type){if(!end&&!start){alert("حدد المكان أولاً");return;}const p=end||start;const name=end?window.destinationName:window.pickupName;if(!confirm("حفظ "+(name||"الموقع المحدد")+"؟"))return;try{localStorage.setItem("ferrari-place-"+type,JSON.stringify({lat:p.lat,lng:p.lng,name:name||"مكان محفوظ"}));alert("تم الحفظ على هذا الجهاز");}catch{alert("تعذر الحفظ");}}
+function useBookingPlace(type){try{const p=JSON.parse(localStorage.getItem("ferrari-place-"+type)||"null");if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)){alert("حدد المكان ثم اضغط قلم الحفظ");return;}setPoint("destination",L.latLng(p.lat,p.lng),p.name);el("destinationSearch").value=p.name;if(start)calculateEstimate();else locateMe();}catch{alert("تعذر قراءة المكان المحفوظ");}}
 function updateEstimate(){
  if(estimatedDistance===null)return;
  const basePrice=5+estimatedDistance*1.5;
  estimatedPrice=Number((basePrice*carMultiplier()).toFixed(2));
  el('distanceText').textContent=estimatedDistance.toFixed(2)+' كم';
  el('priceText').textContent=estimatedPrice.toFixed(2)+' د.ل';
- el('estimate').style.display='block';el('requestButton').textContent='تأكيد طلب الرحلة';
+ el('estimate').style.display='block';el('requestButton').textContent='تأكيد طلب الرحلة';bookingView('fare');
 }
 
 /* إعادة ضبط الخريطة */
@@ -889,7 +919,7 @@ function resetMap(){
  if(endMarker){map.removeLayer(endMarker);endMarker=null}
  if(route){map.removeLayer(route);route=null}
  if(userMarker){map.removeLayer(userMarker);userMarker=null}
- start=null;end=null;estimatedDistance=null;estimatedPrice=null;
+ start=null;end=null;estimatedDistance=null;estimatedPrice=null;bookingView('home');
  window.pickupName='';window.destinationName='';
  el('pickupSearch').value='';el('destinationSearch').value='';
  el('pickupResults').innerHTML='';el('destinationResults').innerHTML='';
