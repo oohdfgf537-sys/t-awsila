@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "ferrari-app-v3";
+const CACHE_NAME = "ferrari-app-v4";
 // Force installed clients to activate the latest FERRARI app shell.
 
 const FILES = [
@@ -61,7 +61,7 @@ self.addEventListener("fetch", event => {
 
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, {cache:"no-store"})
         .then(response => {
           const copy = response.clone();
           caches.open(CACHE_NAME).then(cache =>
