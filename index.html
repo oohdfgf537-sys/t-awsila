@@ -1674,13 +1674,44 @@ function bindFerrariAudioUnlock(){
  },{once:true});
 }
 bindFerrariAudioUnlock();
+let driverRingTimer=null,driverRingNodes=[];
+function stopDriverRing(){
+ if(driverRingTimer!==null){clearInterval(driverRingTimer);driverRingTimer=null;}
+ for(const node of driverRingNodes){try{node.stop();}catch(e){}try{node.disconnect();}catch(e){}}
+ driverRingNodes=[];
+ try{if(navigator.vibrate)navigator.vibrate(0);}catch(e){}
+}
+function startDriverRing(){
+ stopDriverRing();
+ const pulse=()=>{
+  if(!activeDriverAlertRideId||!driverAccepting){stopDriverRing();return;}
+  try{if(navigator.vibrate)navigator.vibrate([350,150,350,150,350]);}catch(e){}
+  try{
+   if(!driverAudioReady)unlockDriverAudio();
+   const ctx=driverAudioContext;if(!ctx)return;
+   if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+   for(const delay of [0,0.48]){
+    for(const [freq,volume] of [[880,0.16],[1320,0.09],[1760,0.045]]){
+     const osc=ctx.createOscillator(),gain=ctx.createGain(),t=ctx.currentTime+delay;
+     osc.frequency.value=freq;gain.gain.setValueAtTime(0.0001,t);
+     gain.gain.exponentialRampToValueAtTime(volume,t+0.012);
+     gain.gain.exponentialRampToValueAtTime(0.0001,t+0.39);
+     osc.connect(gain);gain.connect(ctx.destination);driverRingNodes.push(osc);
+     osc.onended=()=>{driverRingNodes=driverRingNodes.filter(n=>n!==osc);try{osc.disconnect();gain.disconnect();}catch(e){}};
+     osc.start(t);osc.stop(t+0.4);
+    }
+   }
+  }catch(e){}
+ };
+ pulse();driverRingTimer=setInterval(pulse,1600);
+}
 function notifyDriverNewRide(rideId,r){
  if(!driverAccepting||isDeclinedRide(rideId))return;
  activeDriverAlertRideId=rideId;
  el('driverRideAlertDetails').innerHTML='<p><b>من:</b> '+escapeHtml(r.pickupName||r.pickup||'غير محدد')+'</p><p><b>إلى:</b> '+escapeHtml(r.destinationName||r.destination||'غير محدد')+'</p><p><b>السعر:</b> '+Number(r.price||0).toFixed(2)+' د.ل</p>';
  el('driverRideAlert').classList.add('visible');
  el('driverRideAccept').onclick=()=>acceptRide(rideId);
- playDriverAlertSound();
+ startDriverRing();
  if('Notification' in window&&Notification.permission==='granted'){
   try{new Notification('رحلة جديدة في فيراري',{body:(r.pickupName||'موقع الانطلاق')+' ← '+(r.destinationName||'الوجهة'),tag:'ferrari-'+rideId})}catch(e){}
  }
@@ -1694,7 +1725,7 @@ function declineRide(id){
  if(activeDriverAlertRideId===id)dismissDriverAlert();
  loadPendingRides();
 }
-function dismissDriverAlert(){el('driverRideAlert').classList.remove('visible');activeDriverAlertRideId=null}
+function dismissDriverAlert(){stopDriverRing();el('driverRideAlert').classList.remove('visible');activeDriverAlertRideId=null}
 function createDriverCarIcon(heading){
  const angle=Number.isFinite(Number(heading))?Number(heading):0;
  const html='<div class="ferrari-live-car" style="width:38px;height:64px;transform:rotate('+angle+'deg)"><svg viewBox="0 0 38 64" width="38" height="64" aria-hidden="true"><path d="M6 10H2V22H6M32 10H36V22H32M6 43H2V55H6M32 43H36V55H32" fill="#202126"/><path d="M19 2C8 2 6 8 5 17L7 28L5 48Q5 62 19 62Q33 62 33 48L31 28L33 17C32 8 30 2 19 2Z" fill="#d60020" stroke="#790012" stroke-width="1"/><path d="M19 4Q9 4 8 14L11 17L19 13L27 17L30 14Q29 4 19 4" fill="#ff3945"/><path d="M10 21Q19 16 28 21L25 30H13Z" fill="#263541"/><path d="M13 32H25V41H13Z" fill="#ef182e"/><path d="M12 43H26L29 51Q19 54 9 51Z" fill="#222b34"/><path d="M7 25L10 32V41L7 46M31 25L28 32V41L31 46" fill="#880018"/><path d="M8 9L14 6L12 12L8 15M30 9L24 6L26 12L30 15" fill="#fff5d9"/><path d="M7 55H14M24 55H31" stroke="#ff9b95" stroke-width="2.5"/><path d="M10 59H28" stroke="#25252a" stroke-width="3"/><path d="M5 24L1 26V29H5M33 24L37 26V29H33" fill="#d60020"/></svg></div>';
