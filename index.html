@@ -407,8 +407,13 @@ input,select{font-family:inherit}
  <button type="button" id="googleAuthButton" class="btn" style="background:#fff;color:#222;border:1px solid #ddd;display:flex;align-items:center;justify-content:center;gap:12px" onclick="signInGoogleFerrari()">
  <svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.9-3.6 6.1-8.8 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.6l-6.6-5c-1.8 1.2-3.9 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.4H5.8v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.9a12 12 0 0 1 0-7.8v-5.2H5.8a20 20 0 0 0 0 18.2Z"/><path fill="#EA4335" d="M24 11.7c3 0 5.7 1 7.8 3.1l5.8-5.8A19.3 19.3 0 0 0 24 4 20 20 0 0 0 5.8 14.9l6.8 5.2c1.6-4.8 6.1-8.4 11.4-8.4Z"/></svg>
  المتابعة باستخدام Google</button>
- <button type="button" class="btn" disabled aria-describedby="phoneComingSoon">☎ المتابعة برقم الهاتف</button>
- <p id="phoneComingSoon" class="auth-help">الدخول بالهاتف قيد التجهيز الأمني.</p>
+ <details id="phoneAuthDetails"><summary class="btn" style="text-align:center;cursor:pointer;list-style:none">☎ المتابعة برقم الهاتف</summary>
+ <label for="ferrariPhone">رقم الهاتف الليبي (+218)</label><input id="ferrariPhone" type="tel" dir="ltr" autocomplete="tel" placeholder="0912345678">
+ <div id="ferrariRecaptcha"></div>
+ <button type="button" class="btn" id="ferrariSendCode" onclick="sendFerrariPhoneCode()">إرسال رمز التحقق</button>
+ <div id="ferrariCodeBox" hidden><label for="ferrariCode">رمز التحقق</label><input id="ferrariCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" dir="ltr"><button type="button" class="btn" id="ferrariVerifyCode" onclick="verifyFerrariPhoneCode()">تأكيد الرمز والدخول</button></div>
+ <p id="ferrariPhoneStatus" class="msg" role="status"></p><small>إذا كان لديك حساب سابق، استخدم طريقة الدخول الأصلية لتجنب إنشاء حساب منفصل.</small>
+ </details>
  </div>
  <details id="legacyAuthDetails"><summary>دخول الحسابات الحالية والإدارة</summary>
  <div class="auth-switch" hidden style="display:none"><button id="loginTab" type="button">دخول</button><button id="registerTab" type="button">حساب جديد</button></div>
@@ -891,6 +896,26 @@ function setAuthMode(mode){
  el('loginTab').classList.toggle('active',!isRegister);el('registerTab').classList.toggle('active',isRegister);
  el('confirmPasswordBox').classList.toggle('hidden',!isRegister);el('forgotButton').classList.toggle('hidden',isRegister);
  el('password').autocomplete=isRegister?'new-password':'current-password';message('message','');
+}
+let ferrariPhoneVerifier=null,ferrariPhoneConfirmation=null,ferrariPhoneBusy=false,ferrariPhoneLastSent=0;
+function resetFerrariCaptcha(){if(ferrariPhoneVerifier){ferrariPhoneVerifier.clear();ferrariPhoneVerifier=null;}el('ferrariRecaptcha').innerHTML='';}
+function normalizeFerrariPhone(value){let p=value.trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[\s()-]/g,'');if(p.startsWith('00218'))p='+'+p.slice(2);else if(p.startsWith('218'))p='+'+p;else if(p.startsWith('0'))p='+218'+p.slice(1);else if(/^9\d{8}$/.test(p))p='+218'+p;return /^\+2189\d{8}$/.test(p)?p:null;}
+async function sendFerrariPhoneCode(){
+ if(ferrariPhoneBusy)return;
+ const p=normalizeFerrariPhone(el('ferrariPhone').value);if(!p){message('ferrariPhoneStatus','أدخل رقم هاتف ليبي صحيح.');return;}
+ if(Date.now()-ferrariPhoneLastSent<60000){message('ferrariPhoneStatus','انتظر دقيقة قبل إعادة الإرسال.');return;}
+ ferrariPhoneBusy=true;el('ferrariSendCode').disabled=true;el('ferrariCodeBox').hidden=true;ferrariPhoneConfirmation=null;
+ try{resetFerrariCaptcha();auth.languageCode='ar';ferrariPhoneVerifier=new firebase.auth.RecaptchaVerifier('ferrariRecaptcha',{size:'normal'});await ferrariPhoneVerifier.render();message('ferrariPhoneStatus','أكمل التحقق الأمني لإرسال الرسالة.');ferrariPhoneConfirmation=await auth.signInWithPhoneNumber(p,ferrariPhoneVerifier);ferrariPhoneLastSent=Date.now();el('ferrariCodeBox').hidden=false;message('ferrariPhoneStatus','تم إرسال الرمز. أدخله للمتابعة.');}
+ catch(e){message('ferrariPhoneStatus','تعذر إرسال الرمز: '+(e.code||e.message));}
+ finally{resetFerrariCaptcha();ferrariPhoneBusy=false;el('ferrariSendCode').disabled=false;}
+}
+async function verifyFerrariPhoneCode(){
+ if(ferrariPhoneBusy||!ferrariPhoneConfirmation)return;
+ const code=el('ferrariCode').value.trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));if(!/^\d{6}$/.test(code)){message('ferrariPhoneStatus','أدخل الرمز المكون من ستة أرقام.');return;}
+ ferrariPhoneBusy=true;el('ferrariVerifyCode').disabled=true;
+ try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);await ferrariPhoneConfirmation.confirm(code);ferrariPhoneConfirmation=null;el('ferrariCode').value='';el('ferrariCodeBox').hidden=true;message('ferrariPhoneStatus','تم التحقق بنجاح.');closeLogin();}
+ catch(e){message('ferrariPhoneStatus','تعذر التحقق: '+(e.code||e.message));}
+ finally{ferrariPhoneBusy=false;el('ferrariVerifyCode').disabled=false;}
 }
 async function signInGoogleFerrari(){
  const button=el('googleAuthButton');if(button.disabled)return;button.disabled=true;
