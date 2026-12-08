@@ -1743,22 +1743,25 @@ function startDriverRing(){
  if(driverRingTimer!==null)return;
  const pulse=()=>{
   if(!activeDriverAlertRideId){stopDriverRing();return;}
-  try{if(navigator.vibrate)navigator.vibrate([350,120,350,120,350]);}catch(e){}
+  try{if(navigator.vibrate)navigator.vibrate([180,120,180]);}catch(e){}
   try{
    if(!driverAudioReady)unlockDriverAudio();
    const ctx=driverAudioContext;if(!ctx||ctx.state!=='running')return;
    const t=ctx.currentTime;
-   [0,.28,.56,.84].forEach((delay,i)=>{
-    const osc=ctx.createOscillator(),gain=ctx.createGain(),at=t+delay;
-    osc.type='triangle';osc.frequency.value=i%2?1050:780;
-    gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.48,at+.025);gain.gain.setValueAtTime(.48,at+.18);gain.gain.exponentialRampToValueAtTime(.0001,at+.24);
-    osc.connect(gain);gain.connect(ctx.destination);driverRingNodes.push(osc);
-    osc.onended=()=>{driverRingNodes=driverRingNodes.filter(n=>n!==osc);try{osc.disconnect();gain.disconnect()}catch(e){}};
-    osc.start(at);osc.stop(at+.25);
+   [[0,523.25],[.19,659.25],[.38,783.99],[.65,659.25]].forEach(([delay,freq])=>{
+    const at=t+delay;
+    [[1,.19],[2,.035]].forEach(([harmonic,volume])=>{
+     const osc=ctx.createOscillator(),gain=ctx.createGain();
+     osc.type='sine';osc.frequency.value=freq*harmonic;
+     gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(volume,at+.035);gain.gain.exponentialRampToValueAtTime(.0001,at+.48);
+     osc.connect(gain);gain.connect(ctx.destination);driverRingNodes.push(osc);
+     osc.onended=()=>{driverRingNodes=driverRingNodes.filter(n=>n!==osc);try{osc.disconnect();gain.disconnect()}catch(e){}};
+     osc.start(at);osc.stop(at+.5);
+    });
    });
   }catch(e){console.warn('Driver ring unavailable',e)}
  };
- pulse();driverRingTimer=setInterval(pulse,1250);
+ pulse();driverRingTimer=setInterval(pulse,3000);
 }
 function notifyDriverNewRide(rideId,r){
  if(!driverAccepting||isDeclinedRide(rideId))return;
