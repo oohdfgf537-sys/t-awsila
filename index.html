@@ -298,7 +298,7 @@ input,select{font-family:inherit}
 #customerSheet[data-booking-view="fare"] .request{flex:none;border-radius:40px;margin:0;background:#ed1675;color:white;min-height:50px;font-size:20px}
 #customerSheet[data-booking-view="fare"] .booking-edit{flex:none;font-size:12px;padding:3px}
 #customerSheet[data-booking-view="fare"] #status{font-size:11px;margin:4px 0;flex:none}
-</style><style>#customerSheet #carFamily{opacity:.48;filter:grayscale(1);cursor:not-allowed;background:#f4f4f4}#customerSheet #carFamily .fare-amount{visibility:hidden}#customerSheet #carFamily .car-coming-soon{color:#555;background:#ddd;opacity:1}#customerSheet .car-icon img{object-fit:contain;mix-blend-mode:multiply}</style></head>
+</style><style>#customerSheet #carFamily{opacity:.48;filter:grayscale(1);cursor:not-allowed;background:#f4f4f4}#customerSheet #carFamily .fare-amount{visibility:hidden}#customerSheet #carFamily .car-coming-soon{color:#555;background:#ddd;opacity:1}#customerSheet .car-icon img{object-fit:contain;mix-blend-mode:multiply}</style><style>.ferrariChatButton{background:#ed1675;color:white;border-radius:12px;padding:12px;font-weight:bold}#ferrariChat{position:fixed;inset:0;z-index:9999;background:white;padding:16px;display:flex;flex-direction:column;gap:12px}#ferrariChat[hidden]{display:none}#ferrariChatMessages{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}.chatMine,.chatOther{padding:12px;border-radius:14px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.chatMine{background:#ffe1ef;align-self:flex-start}.chatOther{background:#eee;align-self:flex-end}.ferrariRating{color:#9b6500;font-weight:bold}#ferrariChatText{flex:1;min-width:0;padding:12px;border:1px solid #ddd;border-radius:12px}</style></head>
 <body>
 <div id="ferrariNotice" role="status" aria-live="assertive"></div>
 <div id="ferrariCompletion" role="dialog" aria-modal="true" aria-labelledby="completionTitle"><div class="completion-card"><div class="completion-mark">✓</div><div style="color:#ed1675;font-size:11px;letter-spacing:3px;font-weight:900">FERRARI EXPERIENCE</div><h2 id="completionTitle">اكتملت رحلتك بنجاح</h2><p class="completion-sub">شكراً لاختيارك فيراري</p><div id="completionDetails"></div><div id="completionRating"></div><button type="button" onclick="closeCompletionExperience()">العودة إلى الخريطة</button></div></div>
@@ -2077,6 +2077,7 @@ function renderDriverAcceptedMapCard(ride,rideId){
    ? '<div class="map-swipe"><small>بعد وصولك والالتقاء بالراكب اسحب لبدء الرحلة</small><input class="map-swipe-range" type="range" min="0" max="100" value="0" aria-label="اسحب لبدء الرحلة"><strong>اسحب لبدء الرحلة</strong></div>'
    : '<div class="map-swipe"><small>بعد الوصول إلى الوجهة اسحب الشريط حتى النهاية</small><input class="map-swipe-range" type="range" min="0" max="100" value="0" aria-label="اسحب لإنهاء الرحلة"><strong>اسحب لإنهاء الرحلة</strong></div>';
  box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;color:#777">سعر الرحلة المقبولة</div><div class="price">'+Number(ride.price||0).toFixed(2)+' د.ل</div></div><button class="cancel" type="button" onclick="cancelAcceptedRide(\''+rideId+'\')">إلغاء الرحلة</button></div><div style="font-size:12px;color:#666;margin-top:7px">'+escapeHtml(ride.pickupName||ride.pickup||'نقطة الانطلاق')+' ← '+escapeHtml(ride.destinationName||ride.destination||'الوجهة')+'</div>'+swipe;
+ const chatButton=document.createElement('button');chatButton.textContent='دردشة مع الراكب';chatButton.className='ferrariChatButton';chatButton.onclick=()=>openFerrariChat(rideId);box.append(chatButton);
  const control=box.querySelector('.map-swipe-range');
  control.addEventListener('change',async()=>{
   if(Number(control.value)<100)return;
@@ -2092,15 +2093,36 @@ function renderDriverAcceptedMapCard(ride,rideId){
  box.classList.add('visible');
 }
 function hideDriverAcceptedMapCard(){el('app').classList.remove('driver-trip-active');const box=el('driverRideMapCard');if(box){box.classList.remove('visible');box.innerHTML='';}}
+let ferrariRatingCache=new Map();
+function ferrariMembership(t){
+ if(!t?.toMillis)return 'تاريخ العضوية غير متوفر';
+ const days=Math.max(0,Math.floor((Date.now()-t.toMillis())/86400000));
+ return days>=365?'عضو منذ '+Math.floor(days/365)+' سنة':days>=30?'عضو منذ '+Math.floor(days/30)+' شهر':days?'عضو منذ '+days+' يوم':'عضو جديد';
+}
 function renderPassengerDriverCard(ride,rideId){
- if(ride&&ride.rideStarted===true){el('app').classList.add('ride-accepted','ride-in-progress');hidePassengerDriverCard();hideDriverSearch();return;}
  const box=el('passengerDriverCard');if(!box)return;
- const name=escapeHtml(ride.driverName||'سائق فيراري'),phone=String(ride.driverPhone||'').replace(/[^+0-9]/g,'');
- const photo=ride.driverPhotoURL?'<img src="'+String(ride.driverPhotoURL).replace(/"/g,'&quot;')+'" alt="صورة السائق">':'<div class="placeholder">👤</div>';
- const call=phone?'<a href="tel:'+phone+'">اتصال بالسائق</a><a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/'+phone.replace(/^\+/,'')+'">واتساب</a>':'';
- box.innerHTML='<div class="driver-profile-row">'+photo+'<div><div style="font-weight:bold;font-size:17px">'+name+'</div><div style="font-size:12px;color:#777">'+escapeHtml(ride.vehicleType||'')+'</div><div style="font-size:12px;color:#777">'+(phone?'رقم التواصل: '+escapeHtml(ride.driverPhone):'لم يضف السائق رقم هاتف بعد')+'</div></div></div><div class="contact-actions">'+call+'<button class="cancel" type="button" onclick="cancelAcceptedRide(\''+rideId+'\')">إلغاء الرحلة</button></div>';
+ const phone=String(ride.driverPhone||'').replace(/[^+0-9]/g,'');
+ box.innerHTML='<div class="driver-profile-row"><div class="placeholder">👤</div><div><strong>'+escapeHtml(ride.driverName||'سائق فيراري')+'</strong><div>سائق معتمد ✓</div><small>'+escapeHtml(ferrariMembership(ride.driverMemberSince))+'</small><div class="ferrariRating">جاري تحميل التقييم...</div><div>'+escapeHtml(ride.vehicleType||'')+'</div><small>'+escapeHtml(phone||'رقم الهاتف غير متوفر')+'</small></div></div><div class="contact-actions">'+(phone?'<a href="tel:'+phone+'">اتصال</a>':'')+'<button class="ferrariChatButton">دردشة</button><button class="cancel">إلغاء الرحلة</button></div>';
+ if(ride.driverPhotoURL&&/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(ride.driverPhotoURL)){const img=document.createElement('img');img.src=ride.driverPhotoURL;img.alt='صورة السائق';box.querySelector('.placeholder').replaceWith(img);}
+ box.querySelector('.ferrariChatButton').onclick=()=>openFerrariChat(rideId);
+ box.querySelector('.cancel').onclick=()=>cancelAcceptedRide(rideId);
+ const rating=box.querySelector('.ferrariRating');
+ if(ride.driverId){
+ if(!ferrariRatingCache.has(ride.driverId))ferrariRatingCache.set(ride.driverId,db.collection('users').doc(ride.driverId).collection('ratings').where('raterRole','==','passenger').get().then(q=>{const stars=q.docs.map(x=>x.data().stars).filter(x=>Number.isInteger(x)&&x>=1&&x<=5);return stars.length?'★ '+(stars.reduce((a,b)=>a+b,0)/stars.length).toFixed(1)+' ('+stars.length+' تقييم)':'لا توجد تقييمات بعد';}).catch(()=>{ferrariRatingCache.delete(ride.driverId);return 'التقييم غير متاح';}));
+ ferrariRatingCache.get(ride.driverId).then(v=>rating.textContent=v);
+ }else rating.textContent='التقييم غير متاح';
  box.classList.add('visible');
 }
+let ferrariChatUnsub=null,ferrariChatRideUnsub=null,ferrariChatId=null;
+function closeFerrariChat(){if(ferrariChatUnsub)ferrariChatUnsub();if(ferrariChatRideUnsub)ferrariChatRideUnsub();ferrariChatUnsub=ferrariChatRideUnsub=null;ferrariChatId=null;el('ferrariChat').hidden=true;el('ferrariChatText').value='';}
+function openFerrariChat(id){
+ closeFerrariChat();if(!user||!id)return;
+ ferrariChatId=id;const panel=el('ferrariChat'),list=el('ferrariChatMessages'),ref=db.collection('rides').doc(id);
+ panel.hidden=false;list.textContent='جاري تحميل الرسائل...';el('ferrariChatSend').disabled=true;
+ ferrariChatRideUnsub=ref.onSnapshot(d=>{if(!d.exists||d.data().status!=='accepted'||![d.data().customerId,d.data().driverId].includes(user?.uid)){closeFerrariChat();return;}el('ferrariChatSend').disabled=false;},()=>closeFerrariChat());
+ ferrariChatUnsub=ref.collection('messages').orderBy('createdAt','desc').limit(100).onSnapshot(q=>{list.replaceChildren();for(const d of q.docs.slice().reverse()){const m=d.data(),p=document.createElement('div');p.className=m.senderId===user?.uid?'chatMine':'chatOther';p.textContent=m.text;list.append(p);}list.scrollTop=list.scrollHeight;},()=>{list.textContent='تعذر تحميل الرسائل';});
+}
+async function sendFerrariChat(){const input=el('ferrariChatText'),btn=el('ferrariChatSend'),value=input.value.trim(),id=ferrariChatId;if(!value||!id||!user||btn.disabled)return;btn.disabled=true;try{await db.collection('rides').doc(id).collection('messages').add({senderId:user.uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(ferrariChatId===id)input.value='';}catch(e){alert('تعذر إرسال الرسالة');}finally{if(ferrariChatId===id)btn.disabled=false;}}
 function hidePassengerDriverCard(){const box=el('passengerDriverCard');if(box){box.classList.remove('visible');box.innerHTML='';}}
 function clearPassengerTripMap(){
  if(customerTripRoute&&map){map.removeLayer(customerTripRoute);customerTripRoute=null;}
@@ -2352,7 +2374,7 @@ async function acceptRide(rideId){
    const d=driver.data();
    if(!d||d.role!=='driver'||d.approved!==true||d.driverAccepting!==true||(d.walletBalanceMinor??0)<=-3000)throw Error('حسابك غير متاح لاستقبال الرحلات.');
    if(user?.uid!==uid||!driverAccepting)throw Error('تم تغيير حالة الحساب.');
-   tx.update(rideRef,{status:'accepted',driverId:uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo});
+   tx.update(rideRef,{status:'accepted',driverId:uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo,...(d.createdAt?.toMillis?{driverMemberSince:d.createdAt}:{})});
    tx.update(driverRef,{driverAccepting:false});
   });
   driverAccepting=false;profile.driverAccepting=false;updateDriverAvailabilityButton();
@@ -2440,5 +2462,5 @@ if("serviceWorker" in navigator){
 <dialog id="passengerNameDialog"><form id="passengerNameForm"><h2>أكمل بيانات حسابك</h2><p>أدخل اسمك الكامل لحفظه في حساب فيراري.</p><label for="passengerFullName">الاسم الكامل</label><input id="passengerFullName" required minlength="2" maxlength="80" autocomplete="name"><p id="passengerNameStatus" role="status"></p><button type="submit">حفظ ومتابعة</button><button type="button" onclick="document.getElementById('passengerNameDialog').close()">لاحقاً</button></form></dialog><script>
 function requirePassengerName(){if(!user||profile?.role!=='customer'||isAdminUser)return true;if(typeof profile.fullName==='string'&&profile.fullName.trim().length>=2)return true;const d=el('passengerNameDialog');if(!d.open){el('passengerFullName').value=user.displayName||'';el('passengerNameStatus').textContent='';d.showModal();}return false;}
 el('passengerNameForm').addEventListener('submit',async e=>{e.preventDefault();const uid=user?.uid,name=el('passengerFullName').value.trim();if(!uid||profile?.role!=='customer'||name.length<2||name.length>80)return;const b=e.currentTarget.querySelector('button[type=submit]');b.disabled=true;try{await db.collection('users').doc(uid).update({fullName:name});if(user?.uid!==uid)return;profile.fullName=name;el('passengerNameDialog').close();await updateAccountInfo();}catch(err){el('passengerNameStatus').textContent='تعذر حفظ الاسم. حاول مجدداً.';}finally{b.disabled=false;}});
-</script></body>
+</script><section id="ferrariChat" hidden><header style="display:flex;justify-content:space-between;align-items:center"><strong>دردشة الرحلة</strong><button class="ferrariChatButton" onclick="closeFerrariChat()">إغلاق</button></header><div id="ferrariChatMessages"></div><form style="display:flex;gap:8px" onsubmit="event.preventDefault();sendFerrariChat()"><input id="ferrariChatText" maxlength="1000" placeholder="اكتب رسالة"><button id="ferrariChatSend" class="ferrariChatButton" type="submit">إرسال</button></form></section></body>
 </html>
