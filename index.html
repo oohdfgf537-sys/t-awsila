@@ -231,6 +231,7 @@ input,select{font-family:inherit}
 #customerSheet.map-selecting{display:none!important}
 #passengerNameDialog{border:0;border-radius:24px;padding:24px;width:min(340px,85vw);box-shadow:0 12px 50px #0003;direction:rtl;font-family:system-ui,Arial}#passengerNameDialog::backdrop{background:#25212a88}#passengerNameDialog input,#passengerNameDialog button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:12px;border:1px solid #ddd;font:inherit}#passengerNameDialog button{background:#ed1675;color:white;border:0}
 #app.driver-mode .top{gap:5px;flex-wrap:wrap} #app.driver-suspended #driverAvailabilityToggle,#app.driver-mode:has(#driverRideMapCard.visible) #driverAvailabilityToggle,#app.driver-mode.driver-trip-active #driverAvailabilityToggle{display:none!important}
+#manualPin,#manualPicker{display:none}#app.manual-picking #manualPin{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:560;pointer-events:none;filter:drop-shadow(0 4px 4px #0004)}#app.manual-picking #manualPicker{display:block;position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,440px);box-sizing:border-box;background:white;color:#222;z-index:600;padding:14px 20px max(18px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0;box-shadow:0 -4px 24px #0002;text-align:center}#manualPicker h2{font-size:20px;margin:10px 0}#manualPicker p{font-size:13px;color:#666;margin:8px 0 16px}#manualPicker button{display:block;width:100%;padding:13px;border-radius:12px;background:#ed1675;color:white;font-weight:700;margin-top:8px}#manualPicker button:last-child{background:#f5f5f5;color:#444}#app.manual-picking #mapHint,#app.manual-picking .locate-btn{display:none!important}.map-pick-actions{display:flex;gap:8px}.map-pick-actions button{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -245,6 +246,8 @@ input,select{font-family:inherit}
 
 <section id="app">
  <div id="map"></div>
+ <div id="manualPin" aria-hidden="true"><svg viewBox="0 0 40 54" width="40" height="54"><path d="M20 53C15 42 1 30 1 20a19 19 0 1 1 38 0c0 10-14 22-19 33Z" fill="#ed1675" stroke="white" stroke-width="2"/><circle cx="20" cy="20" r="7" fill="white"/></svg></div>
+ <div id="manualPicker" dir="rtl"><div class="handle"></div><h2 id="manualPickerTitle"></h2><p>حرّك الخريطة حتى يصل الدبوس إلى المكان المطلوب</p><button type="button" onclick="confirmManualPoint()">تأكيد الموقع</button><button type="button" onclick="closeManualPicker()">رجوع</button></div>
  <div id="menuBackdrop" onclick="toggleMenu(false)"></div>
  <div class="top">
   <button class="circle" onclick="toggleMenu()">☰</button>
@@ -316,7 +319,7 @@ input,select{font-family:inherit}
   <div class="route-box">
    <div class="location-line pickup-line">
     <span class="location-symbol pick-symbol">●</span>
-    <input id="pickupSearch" class="location-input" type="text" placeholder="جارٍ تحديد موقعك..." autocomplete="off" readonly>
+    <input id="pickupSearch" class="location-input" type="text" placeholder="ابحث عن نقطة الانطلاق" autocomplete="off">
     <div class="location-actions">
      <button class="mini-action" title="تحديث موقعي الحالي" onclick="locateMe()">◎</button>
     </div>
@@ -328,6 +331,7 @@ input,select{font-family:inherit}
    </div>
   </div>
   <div class="map-pick-actions">
+    <button type="button" class="map-pick-btn" onclick="chooseOnMap('pickup')">⌖ حدد الانطلاق</button>
     <button type="button" class="map-pick-btn" onclick="chooseOnMap('destination')"><span class="map-pick-icon">⌖</span> حدد الوجهة على الخريطة</button>
   </div>
   <div id="pickupResults" class="search-results"></div>
@@ -604,7 +608,7 @@ function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':
 function openApp(){
  if(user&&isAdminUser){el('intro').style.display='none';el('app').style.display='block';showAdminPanel();return;}
  el('intro').style.display='none';el('app').style.display='block';initMap();
- if(!profile||profile.role==='customer')setTimeout(()=>locateMe(true),450);
+
  if(user)setTimeout(restoreCustomerActiveRide,700);
 }
 async function restoreCustomerActiveRide(){
@@ -620,6 +624,7 @@ async function restoreCustomerActiveRide(){
     return bt-at;
    })[0];
   if(!active)return;
+  pickupGpsGeneration++;closeManualPicker();
   if(currentRideListener){currentRideListener();currentRideListener=null;}
   passengerSearchingRideRef=active.doc.ref;
   const rideId=active.doc.id;
@@ -742,6 +747,7 @@ async function searchLocation(type){
  }catch(error){box.innerHTML='<div class="search-message">حدث خطأ أثناء البحث: '+escapeHtml(error.message)+'</div>'}
 }
 function chooseSearchResult(type,index){
+ pickupGpsGeneration++;
  const place=searchResults[type][index];if(!place||!map)return;
  const point=L.latLng(Number(place.lat),Number(place.lon));
  if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng)){alert('إحداثيات الموقع غير صالحة.');return;}
@@ -773,25 +779,33 @@ function setPoint(type,point,name){
   window.destinationName=name||'الوجهة';message('status','تم تحديد الوجهة. جارٍ حساب السعر... ويمكنك سحب العلامة لتغيير المكان.');
  }
 }
+let pickupGpsGeneration=0;
 function chooseOnMap(type){
+ if(!map||isAdminUser||profile?.role==='driver')return;
+ pickupGpsGeneration++;
  mapSelectionMode=type;
  el('customerSheet').classList.add('map-selecting');
- el('mapHint').textContent=type==='pickup'?'اضغط على الخريطة لتحديد نقطة الانطلاق':'اضغط على الخريطة لتحديد الوجهة';
- message('status',type==='pickup'?'اضغط على الخريطة لتحديد نقطة الانطلاق':'اضغط على الخريطة لتحديد الوجهة');
+ el('app').classList.add('manual-picking');
+ el('manualPickerTitle').textContent=type==='pickup'?'حدد نقطة الانطلاق':'حدد الوجهة';
+ const point=type==='pickup'?start:end;
+ if(point)map.setView(point,Math.max(map.getZoom(),16));
+ message('status','حرّك الخريطة ثم أكد الموقع');
 }
-function selectPoint(e){
- if(!mapSelectionMode){
-  if(!end)mapSelectionMode='destination';
-  else{message('status','اختر زر تحديد الوجهة أولاً إذا أردت تغييرها.');return;}
- }
- const type=mapSelectionMode;mapSelectionMode=null;
+function closeManualPicker(){
+ mapSelectionMode=null;
+ el('app').classList.remove('manual-picking');
  el('customerSheet').classList.remove('map-selecting');
- el('mapHint').textContent='حرّك الخريطة أو ابحث عن موقعك';
- setPoint(type,e.latlng,type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة');
- el(type==='pickup'?'pickupSearch':'destinationSearch').value=type==='pickup'?'موقع على الخريطة':'وجهة على الخريطة';
- if(type==='destination')toggleRouteSelector(false);
+}
+function confirmManualPoint(){
+ if(!mapSelectionMode||!map)return;
+ const type=mapSelectionMode,point=map.getCenter();
+ closeManualPicker();
+ const name=type==='pickup'?'موقع الانطلاق على الخريطة':'الوجهة على الخريطة';
+ setPoint(type,point,name);
+ el(type==='pickup'?'pickupSearch':'destinationSearch').value=name;
  if(start&&end){map.fitBounds(L.latLngBounds(start,end),{padding:[45,45]});calculateEstimate();}
 }
+function selectPoint(e){ /* Selection is confirmed explicitly using the center pin. */ }
 
 /* حساب المسافة والسعر */
 async function calculateEstimate(){
@@ -899,26 +913,22 @@ async function resetPassword(){
 
 /* تحديد الموقع الحالي */
 function locateMe(auto=false){
- if(isAdminUser)return;
- if(auto&&(start||window.ferrariAutoPickupRequested))return;
- if(auto)window.ferrariAutoPickupRequested=true;
- if(!navigator.geolocation){
-  if(auto)window.ferrariAutoPickupRequested=false;
-  message('status','المتصفح لا يدعم تحديد الموقع.');
-  return;
- }
- message('status','جارٍ تحديد موقعك تلقائياً...');
+ if(auto||isAdminUser||profile?.role==='driver'||!map)return;
+ const generation=++pickupGpsGeneration;
+ if(!navigator.geolocation){message('status','حدد موقعك يدوياً على الخريطة.');chooseOnMap('pickup');return;}
+ message('status','جارٍ تحديد موقعك... يمكنك الاختيار يدوياً.');
+ let finished=false;
+ const fail=()=>{if(finished||generation!==pickupGpsGeneration)return;finished=true;clearTimeout(timer);message('status','تعذر تحديد موقعك. اختر الانطلاق يدوياً.');chooseOnMap('pickup');};
+ const timer=setTimeout(fail,12000);
  navigator.geolocation.getCurrentPosition(pos=>{
-  if(auto&&start)return;
+  if(finished||generation!==pickupGpsGeneration)return;
+  finished=true;clearTimeout(timer);
   const ll=L.latLng(pos.coords.latitude,pos.coords.longitude);
   if(userMarker)map.removeLayer(userMarker);
-  userMarker=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#ed1675',fillOpacity:1}).addTo(map).bindPopup('موقعك الحالي');
+  userMarker=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#ed1675',fillOpacity:1}).addTo(map);
   map.setView(ll,16);setPoint('pickup',ll,'موقعي الحالي');el('pickupSearch').value='موقعي الحالي';
   if(start&&end)calculateEstimate();
- },()=>{
-  if(auto)window.ferrariAutoPickupRequested=false;
-  message('status','تعذر تحديد موقعك تلقائياً. اسمح للمتصفح بالوصول إلى الموقع ثم اضغط ◎ للمحاولة مجدداً.');
- },{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+ },fail,{enableHighAccuracy:true,timeout:10000,maximumAge:30000});
 }
 
 /* حفظ الأماكن */
@@ -2258,6 +2268,7 @@ function toggleMenu(force){
  backdrop.classList.toggle('open',shouldOpen);
 }
 async function logout(){
+ pickupGpsGeneration++;closeManualPicker();
  el('supervisorPanel').style.display='none';el('supervisorRecords').replaceChildren();supervisorPermissions=[];
  stopAdminAlerts();
  toggleMenu(false);closePanels();
