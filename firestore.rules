@@ -189,6 +189,9 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.customerId == request.auth.uid
         && request.resource.data.status == "pending"
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "customer"
+        && request.resource.data.keys().hasOnly(["customerId","customerEmail","service","carType","carName","pickup","destination","pickupName","destinationName","distance","price","status","createdAt"])
+        && request.resource.data.createdAt == request.time
         && request.resource.data.distance is number
         && request.resource.data.distance >= 0
         && request.resource.data.price is number
@@ -217,8 +220,11 @@ service cloud.firestore {
           && request.resource.data.driverPhone is string
           && request.resource.data.driverPhotoURL is string
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL"
+            "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL","driverMemberSince"
           ])
+          && (!("driverMemberSince" in request.resource.data) || (request.resource.data.driverMemberSince is timestamp && request.resource.data.driverMemberSince == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("createdAt",null)))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("driverAccepting",false) == true
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.driverAccepting == false
           && (!('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor > -3000)
         )
         || (
@@ -287,6 +293,7 @@ service cloud.firestore {
         || (
           signedIn()
           && resource.data.status == "accepted"
+          && resource.data.get("rideStarted",false) == false
           && request.resource.data.status == "cancelled"
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","cancelledBy"])
           && request.resource.data.cancelledBy == request.auth.uid
