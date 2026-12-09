@@ -177,6 +177,25 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // One server-enforced assignment per driver. Terminal assignments may be replaced.
+    match /driverRideLocks/{uid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list, delete: if false;
+      function validAssignment() {
+        let id = request.resource.data.rideId;
+        let path = /databases/$(database)/documents/rides/$(id);
+        return approvedDriver() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["rideId"])
+          && id is string
+          && get(path).data.status == "pending"
+          && getAfter(path).data.status == "accepted"
+          && getAfter(path).data.driverId == uid;
+      }
+      allow create: if validAssignment();
+      allow update: if validAssignment()
+        && get(/databases/$(database)/documents/rides/$(resource.data.rideId)).data.status in ["completed","cancelled"];
+    }
+
     match /rides/{rideId} {
       function validFare() {
         let d = request.resource.data;
@@ -225,6 +244,7 @@ service cloud.firestore {
           && (!("driverMemberSince" in request.resource.data) || (request.resource.data.driverMemberSince is timestamp && request.resource.data.driverMemberSince == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("createdAt",null)))
           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("driverAccepting",false) == true
           && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.driverAccepting == false
+          && getAfter(/databases/$(database)/documents/driverRideLocks/$(request.auth.uid)).data.rideId == rideId
           && (!('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor > -3000)
         )
         || (
