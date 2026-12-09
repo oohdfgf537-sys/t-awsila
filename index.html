@@ -2191,7 +2191,7 @@ async function showPassengerTripOnMap(ride){
 }
 async function cancelAcceptedRide(rideId){
  if(!user||!confirm('هل تريد إلغاء هذه الرحلة؟'))return;
- try{const ref=db.collection('rides').doc(rideId),snap=await ref.get();if(!snap.exists||snap.data().status!=='accepted'){alert('هذه الرحلة لم تعد قيد التنفيذ.');return;}const r=snap.data();if(r.customerId!==user.uid&&r.driverId!==user.uid){alert('لا تملك صلاحية إلغاء هذه الرحلة.');return;}await ref.update({status:'cancelled',cancelledBy:user.uid});stopDriverLocationSharing();stopPassengerLocationSharing();stopDriverMapTracking();hideDriverAcceptedMapCard();hidePassengerDriverCard();el('liveRouteInfo').classList.remove('visible');alert('تم إلغاء الرحلة.');}
+ try{const ref=db.collection('rides').doc(rideId),snap=await ref.get();if(!snap.exists||snap.data().status!=='accepted'){alert('هذه الرحلة لم تعد قيد التنفيذ.');return;}const r=snap.data();if(r.customerId!==user.uid&&r.driverId!==user.uid){alert('لا تملك صلاحية إلغاء هذه الرحلة.');return;}if(r.rideStarted===true){alert('الرحلة بدأت بالفعل. تواصل مع دعم فيراري لمعالجة الإلغاء.');return;}await ref.update({status:'cancelled',cancelledBy:user.uid});stopDriverLocationSharing();stopPassengerLocationSharing();stopDriverMapTracking();hideDriverAcceptedMapCard();hidePassengerDriverCard();el('liveRouteInfo').classList.remove('visible');alert('تم إلغاء الرحلة.');}
  catch(e){alert('تعذر إلغاء الرحلة: '+e.message);}
 }
 
@@ -2402,6 +2402,7 @@ async function acceptRide(rideId){
    if(!d||d.role!=='driver'||d.approved!==true||d.driverAccepting!==true||(d.walletBalanceMinor??0)<=-3000)throw Error('حسابك غير متاح لاستقبال الرحلات.');
    if(user?.uid!==uid||!driverAccepting)throw Error('تم تغيير حالة الحساب.');
    tx.update(rideRef,{status:'accepted',driverId:uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo,...(d.createdAt?.toMillis?{driverMemberSince:d.createdAt}:{})});
+   tx.set(db.collection('driverRideLocks').doc(uid),{rideId});
    tx.update(driverRef,{driverAccepting:false});
   });
   driverAccepting=false;profile.driverAccepting=false;updateDriverAvailabilityButton();
