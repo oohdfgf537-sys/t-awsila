@@ -196,7 +196,24 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/rides/$(resource.data.rideId)).data.status in ["completed","cancelled"];
     }
 
+    // Quotes are issued only by the trusted backend (Admin SDK / IAM).
+    match /rideQuotes/{quoteId} {
+      allow get: if signedIn() && resource.data.customerId == request.auth.uid;
+      allow list, create, update, delete: if false;
+    }
+
     match /rides/{rideId} {
+      function validServerQuote() {
+        let path = /databases/$(database)/documents/rideQuotes/$(rideId);
+        let q = get(path).data;
+        let d = request.resource.data;
+        return exists(path)
+          && q.customerId == request.auth.uid
+          && q.expiresAt is timestamp && q.expiresAt > request.time
+          && q.pickup == d.pickup && q.destination == d.destination
+          && q.carType == d.carType
+          && q.distance == d.distance && q.price == d.price;
+      }
       function validFare() {
         let d = request.resource.data;
         let multiplier = d.carType == "comfort" ? 1.25 : (d.carType == "family" ? 1.5 : 1.0);
@@ -215,7 +232,8 @@ service cloud.firestore {
         && request.resource.data.distance >= 0
         && request.resource.data.price is number
         && request.resource.data.price >= 0
-        && validFare();
+        && validFare()
+        && validServerQuote();
 
       allow get, list: if isAdmin()
         || (signedIn() && (
