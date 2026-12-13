@@ -1011,13 +1011,13 @@ async function prepareFerrariPhoneCaptcha(){
  if(ferrariPhoneWidget!==null)return;
  if(!window.turnstile){if(!ferrariPhoneLoading)ferrariPhoneLoading=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.onload=resolve;script.onerror=()=>{ferrariPhoneLoading=null;script.remove();reject(Error('تعذر تحميل الحماية'))};document.head.appendChild(script)});await ferrariPhoneLoading;}
  if(ferrariPhoneWidget!==null)return;
- ferrariPhoneWidget=turnstile.render('#ferrariRecaptcha',{sitekey:'0x4AAAAAAGiETcDp-i5Bpein',action:'ferrari_phone_public',callback:t=>{ferrariPhoneToken=t;message('ferrariPhoneStatus','يمكنك الآن إرسال الرمز.');},'expired-callback':()=>{ferrariPhoneToken='';},'error-callback':()=>{ferrariPhoneToken='';message('ferrariPhoneStatus','تعذر التحقق الأمني.');}});
+ ferrariPhoneWidget=turnstile.render('#ferrariRecaptcha',{sitekey:'0x4AAAAAAGiETcDp-i5Bpein',action:'ferrari_phone_public',appearance:'interaction-only',callback:t=>{ferrariPhoneToken=t;},'expired-callback':()=>{ferrariPhoneToken='';},'error-callback':()=>{ferrariPhoneToken='';message('ferrariPhoneStatus','تعذر التحقق الأمني.');}});
 }
 async function ferrariPhoneCall(path,body){const r=await fetch('https://ferrari-auth.oohdfgf537.workers.dev/public-phone/'+path,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok||d.success!==true)throw Error(typeof d.error==='string'?d.error:'RequestFailed');return d;}
 async function sendFerrariPhoneCode(){
  if(ferrariPhoneBusy)return;const p=normalizeFerrariPhone(el('ferrariPhone').value);if(!p){message('ferrariPhoneStatus','أدخل رقم هاتف ليبي صحيح.');return;}
  ferrariPhoneBusy=true;el('ferrariSendCode').disabled=true;
- try{await prepareFerrariPhoneCaptcha();if(!ferrariPhoneToken){message('ferrariPhoneStatus','أكمل التحقق الأمني ثم اضغط إرسال.');return;}
+ try{await prepareFerrariPhoneCaptcha();if(!ferrariPhoneToken){message('ferrariPhoneStatus','جارٍ التحقق الأمني...');await new Promise((resolve,reject)=>{const start=Date.now();const timer=setInterval(()=>{if(ferrariPhoneToken){clearInterval(timer);resolve();}else if(Date.now()-start>90000){clearInterval(timer);reject(Error('تعذر التحقق الأمني، حاول مجدداً.'));}},150);});}
  const d=await ferrariPhoneCall('send',{phone:p,token:ferrariPhoneToken});if(!/^[a-f0-9-]{36}$/i.test(d.challengeId))throw Error('InvalidChallenge');ferrariPhoneChallenge=d.challengeId;ferrariPhoneNumber=p;el('ferrariCodeBox').hidden=false;message('ferrariPhoneStatus','أدخل رمز الرسالة خلال خمس دقائق.');}
  catch(e){message('ferrariPhoneStatus','تعذر الإرسال: '+e.message);}
  finally{if(ferrariPhoneToken){ferrariPhoneToken='';if(ferrariPhoneWidget!==null)turnstile.reset(ferrariPhoneWidget);}ferrariPhoneBusy=false;el('ferrariSendCode').disabled=false;}
