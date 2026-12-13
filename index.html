@@ -324,6 +324,21 @@ input,select{font-family:inherit}
 .jayek-greeting{display:none}
 #customerSheet[data-booking-view="home"]>#whereTo{font-size:19px;padding:20px}
 #app:has(#customerSheet[data-booking-view="home"]):not(.driver-account):not(.driver-mode) .locate-btn{bottom:calc(190px + env(safe-area-inset-bottom))}
+</style><style>
+#intro{background:#fff}
+#intro .premium-welcome{background:#fff;color:#28151e;min-height:100dvh}
+#intro .premium-orbit{display:none}
+#intro .premium-header{color:#b80c55;padding:14px 20px 0}
+#intro .premium-hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 0 0;min-height:0}
+#intro .premium-mark{width:clamp(100px,32vw,165px);height:clamp(95px,30vw,155px);background:white;box-shadow:none;border-radius:0}
+#intro .premium-mark svg{width:100%;height:100%}
+#intro .premium-wordmark{color:#21151c;font-size:clamp(48px,13vw,78px);line-height:1.1;letter-spacing:0;font-weight:900}
+#intro .jayek-latin{color:#d90d61;font-size:clamp(23px,6vw,35px);letter-spacing:6px}
+#intro .premium-tag{color:#a81755;font-size:14px}
+#intro .jayek-city{display:block;width:100%;height:clamp(85px,19vh,155px);margin:12px 0 0;filter:none;background:none;border-radius:0}
+#intro .premium-panel{margin:0;border-radius:0;padding:12px 24px max(14px,env(safe-area-inset-bottom));box-shadow:none}
+#intro .premium-panel h1,#intro .premium-panel p,#intro .premium-grip{display:none}
+#intro .premium-panel button{min-height:42px;margin:5px 0}
 </style></head>
 <body>
 <div id="ferrariNotice" role="status" aria-live="assertive"></div>
@@ -333,9 +348,9 @@ input,select{font-family:inherit}
  <div class="premium-orbit" aria-hidden="true"></div>
  <header class="premium-header"><span>🇱🇾 ليبيا</span><span>JAYEK</span></header>
  <div class="premium-hero">
- <div class="premium-mark" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M50 8C27 8 13 25 13 44c0 23 37 48 37 48s37-25 37-48C87 25 73 8 50 8Z" fill="white"/><path d="M32 44h36l-5-13H37Z" fill="#ed1675"/><rect x="27" y="42" width="46" height="18" rx="7" fill="#ed1675"/><circle cx="36" cy="58" r="5" fill="#ad1457"/><circle cx="64" cy="58" r="5" fill="#ad1457"/><path d="M32 48h7m22 0h7" stroke="white" stroke-width="3" stroke-linecap="round"/></svg></div>
+ <div class="premium-mark" aria-hidden="true"><svg viewBox="0 0 120 110" aria-hidden="true"><path fill="#f51670" d="M87 4a25 25 0 0 0-25 25c0 17 25 45 25 45s25-28 25-45A25 25 0 0 0 87 4"/><circle cx="87" cy="29" r="11" fill="white"/><g stroke="#ed1675" stroke-width="6" stroke-linecap="round"><path d="M7 50h30M4 62h24M10 74h17"/></g><path d="M28 63l12-19q4-6 12-6h25q8 0 12 6l12 19 6 10v19q0 7-7 7h-7v-9H36v9h-7q-7 0-7-7V73Z" fill="#d80c60" stroke="white" stroke-width="3"/><path d="M39 61l8-15h35l8 15Z" fill="#40132a"/><path d="M32 72l17 4-3 7-14-3m65-8-17 4 3 7 14-3" fill="white"/><rect x="51" y="78" width="27" height="7" rx="3" fill="#40132a"/></svg></div>
  <div class="premium-wordmark">جايك<span class="jayek-latin">JAYEK</span></div><div class="premium-tag">وين ما تبي... جايك!</div>
- <svg class="premium-route" viewBox="0 0 320 70" aria-hidden="true"><path d="M20 52C70 52 65 12 130 12S200 55 300 18" fill="none" stroke="#ffffff55" stroke-width="2" stroke-dasharray="5 7"/><circle cx="20" cy="52" r="5" fill="white"/><circle cx="300" cy="18" r="7" fill="white"/><circle r="5" fill="#fff"><animateMotion dur="4s" repeatCount="indefinite" path="M20 52C70 52 65 12 130 12S200 55 300 18"/></circle></svg>
+ <svg class="premium-route jayek-city" viewBox="0 0 360 155" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="jayekRoad"><stop stop-color="#f45c9c"/><stop offset="1" stop-color="#c60856"/></linearGradient><g id="jayekPalm" fill="#f38ab6"><path d="M-2 0h4l3 55h-8z"/><path d="M0 2Q-28-20-30 0Q-14-9 0 2Q-20-3-22 15Q-8 4 0 2Q18-22 28-5Q12-8 0 2Q23-4 25 14Q10 3 0 2Q-8-24 5-20Z"/></g></defs><g fill="#f5a4c7"><path d="M0 70h20V30h18v40h8V48h24v22h9V14h22v56h8V42h28v28h12V55h18v15h13V32h24v38h12V48h28v22h12V20h25v50h10V45h22v25h12V34h25v36h15v30H0Z"/><use href="#jayekPalm" x="62" y="18"/><use href="#jayekPalm" x="150" y="30"/><use href="#jayekPalm" x="323" y="10"/></g><g fill="#fff" opacity=".8"><rect x="25" y="42" width="4" height="5" rx="1"/><rect x="25" y="52" width="4" height="5" rx="1"/><rect x="25" y="62" width="4" height="5" rx="1"/><rect x="84" y="42" width="4" height="5" rx="1"/><rect x="84" y="52" width="4" height="5" rx="1"/><rect x="84" y="62" width="4" height="5" rx="1"/><rect x="91" y="42" width="4" height="5" rx="1"/><rect x="91" y="52" width="4" height="5" rx="1"/><rect x="91" y="62" width="4" height="5" rx="1"/><rect x="185" y="42" width="4" height="5" rx="1"/><rect x="185" y="52" width="4" height="5" rx="1"/><rect x="185" y="62" width="4" height="5" rx="1"/><rect x="192" y="42" width="4" height="5" rx="1"/><rect x="192" y="52" width="4" height="5" rx="1"/><rect x="192" y="62" width="4" height="5" rx="1"/><rect x="262" y="42" width="4" height="5" rx="1"/><rect x="262" y="52" width="4" height="5" rx="1"/><rect x="262" y="62" width="4" height="5" rx="1"/><rect x="270" y="42" width="4" height="5" rx="1"/><rect x="270" y="52" width="4" height="5" rx="1"/><rect x="270" y="62" width="4" height="5" rx="1"/><rect x="332" y="42" width="4" height="5" rx="1"/><rect x="332" y="52" width="4" height="5" rx="1"/><rect x="332" y="62" width="4" height="5" rx="1"/></g><path d="M0 100Q160 60 360 77V155H0Z" fill="#ffd2e5"/><path d="M0 155V114Q126 70 360 77Q193 95 122 155Z" fill="url(#jayekRoad)"/><path d="M51 155Q160 88 350 78" fill="none" stroke="white" stroke-width="4" stroke-dasharray="20 13"/></svg>
  </div>
  <div class="premium-panel"><div class="premium-grip"></div><h1>وين تبي تمشي؟</h1><p>مشوارك علينا، من أول خطوة.</p><button type="button" onclick="showLogin('login')">تسجيل الدخول <span>←</span></button><button type="button" onclick="showLogin('register')">إنشاء حساب جديد</button><button type="button" onclick="openApp()">تصفح كزائر</button><small>صُنع من أجل ليبيا 🇱🇾</small></div>
  </main>
