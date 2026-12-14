@@ -1455,9 +1455,33 @@ async function setDriverApproval(uid,approve){
 function renderAdminWalletTopups(items){
  const box=el('adminWalletTopups');if(!box)return;
  const pending=items.filter(x=>(x.status||'pending')==='pending');
- if(!pending.length){box.innerHTML='<div class="admin-empty">لا توجد طلبات تعبئة معلقة.</div>';return}
+ if(!pending.length){box.innerHTML='<div class="admin-empty">لا توجد طلبات تعبئة معلقة.</div>'}
  box.innerHTML=pending.map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(x.driverEmail||x.driverId||'—')+'</p><p><b>المبلغ:</b> '+(Number(x.amountMinor||0)/100).toFixed(2)+' د.ل</p><p><b>الحالة:</b> قيد المراجعة</p><div class="admin-actions"><button class="admin-approve" data-topup-id="'+escapeHtml(x.id)+'" data-decision="approve">موافقة وإضافة الرصيد</button><button class="admin-reject" data-topup-id="'+escapeHtml(x.id)+'" data-decision="reject">رفض</button></div></article>').join('');
+ for(const x of items.filter(x=>x.status==='approved')){
+ const p=document.createElement('article');p.className='admin-record';
+ p.textContent=(x.driverEmail||x.driverId)+' — '+(x.amountMinor/100).toFixed(2)+' د.ل';
+ const b=document.createElement('button');b.className='admin-reject';b.textContent='إلغاء الشحن بالكامل';b.onclick=()=>reverseWalletTopup(x.id);p.append(b);box.append(p);
+ }
  box.querySelectorAll('[data-topup-id]').forEach(btn=>btn.addEventListener('click',()=>reviewWalletTopup(btn.getAttribute('data-topup-id'),btn.getAttribute('data-decision')==='approve')));
+}
+async function reverseWalletTopup(id){
+ if(!user||!isAdminUser)return;
+ try{
+ const ledger=db.collection('walletTransactions').doc(id), reversal=db.collection('walletReversals').doc(id);
+ const original=await ledger.get({source:'server'});if(!original.exists)throw Error('لا يوجد سجل شحن أصلي');
+ const x=original.data(), ref=db.collection('users').doc(x.driverId);
+ const snap=await ref.get({source:'server'}), before=snap.data().walletBalanceMinor;
+ const reason=prompt('سبب إلغاء الشحن');if(!reason?.trim()||reason.length>300)return;
+ if(!confirm('إلغاء '+x.amountMinor/100+' د.ل؟ الرصيد قبل: '+before/100+' وبعد: '+(before-x.amountMinor)/100))return;
+ await db.runTransaction(async tx=>{
+ const [a,b,c]=await Promise.all([tx.get(ledger),tx.get(reversal),tx.get(ref)]);
+ if(b.exists)throw Error('تم إلغاء الشحن مسبقاً');
+ if(!a.exists||!c.exists||c.data().walletBalanceMinor!==before||!Number.isSafeInteger(before)||!Number.isSafeInteger(x.amountMinor)||x.amountMinor<=0)throw Error('تغير الرصيد أو بيانات العملية، أعد المحاولة');
+ tx.update(ref,{walletBalanceMinor:before-x.amountMinor,lastWalletReversalId:id});
+ tx.set(reversal,{driverId:x.driverId,amountMinor:x.amountMinor,balanceBeforeMinor:before,balanceAfterMinor:before-x.amountMinor,reason:reason.trim(),adminId:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+ });
+ alert('تم إلغاء الشحن');await loadAdminDashboard();
+ }catch(e){alert('تعذر الإلغاء: '+e.message)}
 }
 async function reviewWalletTopup(id,approve){
  if(!user||!isAdminUser){alert('غير مصرح لك بتنفيذ هذا الإجراء.');return}
