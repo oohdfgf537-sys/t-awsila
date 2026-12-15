@@ -24,13 +24,15 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v7-icon";
+const CACHE_NAME = "jayek-app-v8-icon";
 // Force installed clients to activate the latest FERRARI app shell.
 
 const FILES = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
+  "./jayek-icon-192.png",
+  "./jayek-icon-512.png",
   "./ferrari-icon.svg"
 ];
 
