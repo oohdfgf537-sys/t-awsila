@@ -1116,7 +1116,7 @@ async function loadProfile(){
    profile={role:'supervisor',email:user.email||''};return;
   }
   if(isAdminUser){
-   try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)}catch(error){await auth.signOut();throw error}
+   try{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)}catch(error){await auth.signOut();throw error}
   }else{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)} 
   const ref=db.collection('users').doc(user.uid),snap=await ref.get();
   if(!snap.exists){
