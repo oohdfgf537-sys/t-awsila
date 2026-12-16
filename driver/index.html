@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>FERRARI Driver | فيراري للسائق</title>
+<title>JAYEK Driver | جايك للسائق</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#ed1675">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="FERRARI Driver">
-<link rel="icon" href="../ferrari-icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-title" content="JAYEK Driver">
+<link rel="icon" href="../jayek-icon-192.png" type="image/png"><link rel="apple-touch-icon" href="../jayek-icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 
@@ -35,7 +35,7 @@ input,select{font-family:inherit}
 .wallet b{color:var(--pink)}
 .locate-btn{position:absolute;z-index:550;left:15px;top:78px;width:47px;height:47px;border-radius:50%;background:white;color:var(--pink);font-size:23px;box-shadow:0 3px 15px #0002}
 
-/* شاشة بحث FERRARI السينمائية */
+/* شاشة بحث JAYEK السينمائية */
 #driverSearchOverlay{display:none;position:absolute;z-index:1200;inset:0;width:100%;height:100%;padding:calc(28px + env(safe-area-inset-top)) 22px calc(26px + env(safe-area-inset-bottom));overflow-y:auto;background:radial-gradient(ellipse at 50% 47%,#3a080d 0%,#170609 43%,#050506 82%);color:#fff;text-align:center;align-items:center;justify-content:center;flex-direction:column;gap:0}
 #driverSearchOverlay.visible{display:flex;animation:searchFadeIn .35s ease-out}
 .search-brand{font-size:clamp(27px,7vw,42px);font-weight:900;font-style:italic;letter-spacing:2px;color:#fff;text-shadow:0 0 18px #ff202066;margin:0 0 8px}
@@ -164,7 +164,7 @@ input,select{font-family:inherit}
 .admin-refresh{width:auto;padding:8px 12px;margin:0;font-size:12px}
 .admin-empty{background:#f8f8fa;border-radius:11px;padding:13px;color:#888;font-size:13px;text-align:center}
 
-/* بطاقات التنبيه الفاخرة لهوية FERRARI */
+/* بطاقات التنبيه الفاخرة لهوية JAYEK */
 #driverRideAlert{display:none;position:absolute;z-index:1100;top:78px;left:50%;transform:translateX(-50%);width:min(370px,93vw);overflow:hidden;background:linear-gradient(145deg,#fff,#fff0f6);border:1px solid #f3b9d2;border-radius:22px;padding:0;color:#29252a;box-shadow:0 12px 35px #ed167533;text-align:right}
 #driverRideAlert:before{content:"";display:block;height:4px;background:linear-gradient(90deg,#f8a7c8,#ed1675,#f8a7c8)}
 #driverRideAlert.visible{display:block;animation:ferrariCardIn .38s cubic-bezier(.2,.8,.2,1)}
@@ -177,7 +177,7 @@ input,select{font-family:inherit}
 #driverRideAlert button:active{transform:scale(.98)}
 #driverRideAlert button.secondary{background:#fff;color:var(--pink);border:1px solid #edb5ce;box-shadow:none}
 #ferrariNotice{display:none;position:fixed;z-index:3000;top:calc(12px + env(safe-area-inset-top));right:12px;left:12px;max-width:460px;margin:auto;padding:15px 17px 15px 15px;background:linear-gradient(135deg,#fff,#fff0f6);color:#29252a;border:1px solid #f3b9d2;border-radius:17px;box-shadow:0 12px 35px #ed167533;font-weight:700;text-align:right;line-height:1.7}
-#ferrariNotice:before{content:"FERRARI  •  تنبيه";display:block;color:var(--pink);font-size:10px;letter-spacing:1.5px;margin-bottom:4px}
+#ferrariNotice:before{content:"JAYEK  •  تنبيه";display:block;color:var(--pink);font-size:10px;letter-spacing:1.5px;margin-bottom:4px}
 #ferrariNotice.visible{display:block;animation:ferrariNoticeIn .35s ease-out}
 @keyframes ferrariCardIn{from{opacity:0;transform:translate(-50%,-12px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 @keyframes ferrariNoticeIn{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:translateY(0)}}
@@ -221,19 +221,20 @@ input,select{font-family:inherit}
 #completionRating .rating-hint{font-size:12px;color:#88717d;margin:5px 0}
 #completionRating .rating-save{margin-top:8px}
 
-/* FERRARI Driver: واجهة مستقلة للسائق فقط */
+/* JAYEK Driver: واجهة مستقلة للسائق فقط */
 #customerSheet,#passengerDriverCard,#driverSearchOverlay,#signup-hit,#explore-hit,.wallet{display:none!important}
 #loginTab,#registerTab,#confirmPasswordBox{display:none!important}
 #menu .menuitem[onclick="showMyRides()"],#menu .menuitem[onclick="showDriverApplication()"],#adminMenuButton{display:none!important}
-#menu h2{font-size:0}#menu h2:after{content:'FERRARI DRIVER';font-size:22px;color:var(--pink)}
+#menu h2{font-size:0}#menu h2:after{content:'JAYEK DRIVER';font-size:22px;color:var(--pink)}
+.jayek-driver-welcome{position:absolute;inset:12% 0 auto;display:flex;flex-direction:column;align-items:center;text-align:center;color:var(--pink)}.jayek-driver-welcome img{width:min(43vw,170px);height:auto;border-radius:30px;box-shadow:0 12px 35px #ed16751c}.jayek-driver-welcome h1{font-size:40px;margin:18px 0 0}.jayek-driver-welcome h1 span{display:block;font-size:22px;letter-spacing:4px;margin-top:8px}.jayek-driver-welcome p{color:var(--muted);font-size:17px}#login-hit{background:var(--pink);color:white;font-size:18px;font-weight:bold;box-shadow:0 8px 20px #ed167533;min-height:48px}
 </style>
 </head>
 <body>
 <div id="ferrariNotice" role="status" aria-live="assertive"></div>
-<div id="ferrariCompletion" role="dialog" aria-modal="true" aria-labelledby="completionTitle"><div class="completion-card"><div class="completion-mark">✓</div><div style="color:#ed1675;font-size:11px;letter-spacing:3px;font-weight:900">FERRARI EXPERIENCE</div><h2 id="completionTitle">اكتملت رحلتك بنجاح</h2><p class="completion-sub">شكراً لاختيارك فيراري</p><div id="completionDetails"></div><div id="completionRating"></div><button type="button" onclick="closeCompletionExperience()">العودة إلى الخريطة</button></div></div>
+<div id="ferrariCompletion" role="dialog" aria-modal="true" aria-labelledby="completionTitle"><div class="completion-card"><div class="completion-mark">✓</div><div style="color:#ed1675;font-size:11px;letter-spacing:3px;font-weight:900">JAYEK EXPERIENCE</div><h2 id="completionTitle">اكتملت رحلتك بنجاح</h2><p class="completion-sub">شكراً لاختيارك جايك</p><div id="completionDetails"></div><div id="completionRating"></div><button type="button" onclick="closeCompletionExperience()">العودة إلى الخريطة</button></div></div>
 <section id="intro">
- <img id="intro-art" src="../ferrari-cover.png" alt="FERRARI Driver">
- <button id="login-hit" class="intro-hit" onclick="showLogin('login')"></button>
+ <div class="jayek-driver-welcome" dir="rtl"><img src="../jayek-icon-512.png" alt="جايك"><h1>جايك <span>JAYEK</span></h1><p>بوابة السائقين</p></div>
+ <button id="login-hit" class="intro-hit" onclick="showLogin('login')">تسجيل الدخول</button>
 
 </section>
 
@@ -242,7 +243,7 @@ input,select{font-family:inherit}
  <div id="menuBackdrop" onclick="toggleMenu(false)"></div>
  <div class="top">
   <button class="circle" onclick="toggleMenu()">☰</button>
-  <div class="brand">FERRARI DRIVER</div>
+  <div class="brand">JAYEK DRIVER</div>
   <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false"><span class="availability-light"></span><span id="driverAvailabilityText">متوقف</span></button>
  </div>
  <button class="locate-btn" onclick="locateMe()">◎</button>
@@ -251,7 +252,7 @@ input,select{font-family:inherit}
  <div id="driverRideMapCard" aria-live="polite"></div>
  <div id="passengerDriverCard" aria-live="polite"></div>
  <div id="driverSearchOverlay" role="status" aria-live="polite">
-  <div class="search-brand">FERRARI<span>RIDE SMARTER · LIVE BETTER</span></div>
+  <div class="search-brand">JAYEK<span>RIDE SMARTER · LIVE BETTER</span></div>
   <div id="driverSearchTitle">جاري البحث عن سائق</div>
   <p id="driverSearchDetail">نبحث لك عن أقرب سائق متاح</p>
   <div class="search-hero" aria-hidden="true">
@@ -297,9 +298,9 @@ input,select{font-family:inherit}
   </div>
  </div>
  <aside id="menu">
-  <h2>FERRARI | فيراري</h2>
+  <h2>JAYEK | جايك</h2>
   <p id="accountInfo">مرحباً بك</p>
-  <button class="menuitem" type="button" onclick="enableFerrariNotifications()">🔔 تفعيل إشعارات فيراري</button>
+  <button class="menuitem" type="button" onclick="enableFerrariNotifications()">🔔 تفعيل إشعارات جايك</button>
   <button class="menuitem" onclick="showDriverPanel()">🗺️ خريطة السائق</button>
   <button class="menuitem" type="button" onclick="showDriverSettings()">⚙️ بيانات السائق</button>
   <button class="menuitem" onclick="closePanels();toggleMenu(false)">إغلاق القائمة ✕</button>
@@ -402,7 +403,7 @@ input,select{font-family:inherit}
  <p id="driverStatus" class="msg"></p>
  <div class="admin-record" style="margin:12px 0">
   <p><b>رصيد محفظتك:</b> <strong id="walletBalanceInfo">0.00 د.ل</strong></p>
-  <p class="rating-hint">عمولة FERRARI هي 10% من قيمة كل رحلة مكتملة.</p>
+  <p class="rating-hint">عمولة JAYEK هي 10% من قيمة كل رحلة مكتملة.</p>
   <label>مبلغ التعبئة بالدينار الليبي (الحد الأدنى 30)</label>
   <input id="walletTopupAmount" type="number" min="30" step="0.01" placeholder="مثال: 30">
   <button class="btn" type="button" onclick="requestWalletTopup()">إرسال طلب تعبئة</button>
@@ -424,8 +425,8 @@ input,select{font-family:inherit}
 .admin-task{position:relative;background:#fff;border:1px solid #f4dbe6;border-radius:20px;min-height:140px;padding:16px 12px;color:#382333;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 5px 18px #9d174d0a;text-align:right}
 .admin-task:active{transform:scale(.98)}.admin-task:after{content:'‹';position:absolute;top:18px;left:14px;color:#b91c65;font-size:22px}.admin-task-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#fce7f3;color:#be185d;font-size:24px}.admin-task-icon svg{width:25px;height:25px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.admin-task strong{font-size:19px;color:#be185d}.admin-task small{font-size:11px;color:#806b79;font-weight:400}.admin-footer{text-align:center;color:#a54b75;letter-spacing:2px;font-size:10px;margin:20px 0}
 </style>
-<div class="panel-head"><button class="circle" onclick="adminBack()">←</button><h2 id="adminPageTitle">لوحة إدارة FERRARI</h2></div>
-<div id="adminTaskHome"><div class="admin-welcome"><small>FERRARI • ADMIN CONTROL CENTER</small><h3>مرحباً بك، الإدارة</h3><p>إدارة عمليات FERRARI من مكان واحد</p></div><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='10' cy='7' r='4'/><path d='M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6'/></svg></span><span>طلبات السائقين</span><small>القبول والرفض</small><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='m5 11 2-6h10l2 6M3 17v-4l2-2h14l2 2v4zM5 17v3m14-3v3M7 14h2m6 0h2'/></svg></span><span>إدارة السائقين</span><small>الاعتماد والإزالة</small><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='9' cy='7' r='4'/><path d='M2 21v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3a6 6 0 0 1 3 5v2'/></svg></span><span>المستخدمون</span><small>إدارة الحسابات</small><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='5' width='18' height='14' rx='3'/><path d='M3 10h18m-5 5h2'/></svg></span><span>تعبئة المحافظ</span><small>طلبات التعبئة</small></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 0 1 16 0Z'/><circle cx='12' cy='9' r='2.5'/></svg></span><span>الرحلات</span><small>متابعة الرحلات</small><strong id="adminRidesCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('revenue')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V8m5 8V4"/></svg></span><span>الإيرادات والعمولات</span><small>التقارير المالية</small></button></div><div class="admin-footer">FERRARI • ADMINISTRATION</div></div>
+<div class="panel-head"><button class="circle" onclick="adminBack()">←</button><h2 id="adminPageTitle">لوحة إدارة JAYEK</h2></div>
+<div id="adminTaskHome"><div class="admin-welcome"><small>JAYEK • ADMIN CONTROL CENTER</small><h3>مرحباً بك، الإدارة</h3><p>إدارة عمليات JAYEK من مكان واحد</p></div><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='10' cy='7' r='4'/><path d='M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6'/></svg></span><span>طلبات السائقين</span><small>القبول والرفض</small><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='m5 11 2-6h10l2 6M3 17v-4l2-2h14l2 2v4zM5 17v3m14-3v3M7 14h2m6 0h2'/></svg></span><span>إدارة السائقين</span><small>الاعتماد والإزالة</small><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='9' cy='7' r='4'/><path d='M2 21v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3a6 6 0 0 1 3 5v2'/></svg></span><span>المستخدمون</span><small>إدارة الحسابات</small><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='5' width='18' height='14' rx='3'/><path d='M3 10h18m-5 5h2'/></svg></span><span>تعبئة المحافظ</span><small>طلبات التعبئة</small></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 0 1 16 0Z'/><circle cx='12' cy='9' r='2.5'/></svg></span><span>الرحلات</span><small>متابعة الرحلات</small><strong id="adminRidesCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('revenue')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V8m5 8V4"/></svg></span><span>الإيرادات والعمولات</span><small>التقارير المالية</small></button></div><div class="admin-footer">JAYEK • ADMINISTRATION</div></div>
 <button class="btn" type="button" onclick="loadAdminDashboard()">تحديث البيانات ↻</button>
 <div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>تعبئة المحافظ</h3><div id="adminWalletTopups"></div><h3 style="margin-top:24px">طلبات سحب الرصيد</h3><button type="button" class="btn" onclick="loadJayekWithdrawals()">تحديث طلبات السحب</button><div id="adminWalletWithdrawals"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
 <div data-admin-task="revenue" hidden><h3>التقارير المالية</h3><button class="btn" type="button" onclick="loadAdminRevenue()">تحديث الإيرادات ↻</button><div id="adminRevenue" aria-live="polite"></div></div><p id="adminMessage" class="msg" aria-live="polite"></p>
@@ -512,7 +513,7 @@ async function enableFerrariNotifications(){
 
     if(!window.ferrariMessageListener){
       messaging.onMessage(payload=>{
-        const title = payload.notification?.title || 'FERRARI';
+        const title = (payload.notification?.title || 'JAYEK').replace(/Ferrari/gi,'JAYEK').replace(/فيراري/g,'جايك');
         const body = payload.notification?.body || 'لديك إشعار جديد';
         alert(title + '\n' + body);
       });
@@ -521,7 +522,7 @@ async function enableFerrariNotifications(){
 
     alert('تم تفعيل الإشعارات بنجاح.');
   }catch(error){
-    console.error('FERRARI notifications:',error);
+    console.error('JAYEK notifications:',error);
     alert('تعذر تفعيل الإشعارات: ' + error.message);
   }
 }
@@ -537,7 +538,7 @@ auth.onAuthStateChanged(async u=>{
    showHomeForRole();
    if(map)setTimeout(restoreCustomerActiveRide,700);
   }catch(error){
-   console.error('تعذر استعادة جلسة FERRARI:',error);
+   console.error('تعذر استعادة جلسة JAYEK:',error);
    el('intro').style.display='block';
    el('app').style.display='none';
   }
@@ -942,7 +943,7 @@ async function showAdminPanel(){
 function showAdminTask(key){
  const names={applications:'طلبات السائقين',drivers:'إدارة السائقين',users:'المستخدمون',wallet:'تعبئة المحافظ',rides:'الرحلات',revenue:'الإيرادات والعمولات'};
  el('adminTaskHome').hidden=!!key;
- el('adminPageTitle').textContent=names[key]||'لوحة إدارة FERRARI';
+ el('adminPageTitle').textContent=names[key]||'لوحة إدارة JAYEK';
  document.querySelectorAll('[data-admin-task]').forEach(x=>x.hidden=x.dataset.adminTask!==key);
  if(key==='wallet')loadJayekWithdrawals();
  if(key==='revenue')loadAdminRevenue();
@@ -1234,7 +1235,7 @@ async function showCompletionExperience(ride,rideId,role){
  completionRatingTargetName=role==='driver'?(ride.customerName||'الراكب'):(ride.driverName||'السائق');
  completionRatingRideId=rideId||'';completionRatingRole=role;selectedCompletionRating=0;
  if(ratingBox){
-  ratingBox.innerHTML='<h3>⭐ قيّم '+escapeHtml(completionRatingTargetName)+'</h3><p class="rating-hint">رأيك يساعدنا على تحسين تجربة FERRARI</p><div class="rating-stars" id="completionRatingStars">'+[1,2,3,4,5].map(n=>'<button type="button" aria-label="'+n+' نجوم" onclick="selectCompletionRating('+n+')">★</button>').join('')+'</div><p class="rating-hint" id="completionRatingHint">اختر عدد النجوم</p><button class="rating-save" id="completionRatingSave" type="button" onclick="submitCompletionRating()">إرسال التقييم</button>';
+  ratingBox.innerHTML='<h3>⭐ قيّم '+escapeHtml(completionRatingTargetName)+'</h3><p class="rating-hint">رأيك يساعدنا على تحسين تجربة JAYEK</p><div class="rating-stars" id="completionRatingStars">'+[1,2,3,4,5].map(n=>'<button type="button" aria-label="'+n+' نجوم" onclick="selectCompletionRating('+n+')">★</button>').join('')+'</div><p class="rating-hint" id="completionRatingHint">اختر عدد النجوم</p><button class="rating-save" id="completionRatingSave" type="button" onclick="submitCompletionRating()">إرسال التقييم</button>';
   if(!completionRatingTargetUid||!completionRatingRideId){ratingBox.innerHTML='<p class="rating-hint">تعذر تحديد الطرف الآخر للتقييم.</p>';}
   else {
    try{const prior=await db.collection('users').doc(completionRatingTargetUid).collection('ratings').doc(completionRatingRideId).get();if(prior.exists)ratingBox.innerHTML='<h3>شكراً لك ❤️</h3><p class="rating-hint">سبق أن أرسلت تقييمك لهذه الرحلة.</p>';}
@@ -1255,8 +1256,8 @@ async function submitCompletionRating(){
  try{
   const ref=db.collection('users').doc(completionRatingTargetUid).collection('ratings').doc(completionRatingRideId);
   const existing=await ref.get();if(existing.exists){el('completionRating').innerHTML='<h3>شكراً لك ❤️</h3><p class="rating-hint">سبق أن أرسلت تقييمك لهذه الرحلة.</p>';return;}
-  await ref.set({rideId:completionRatingRideId,raterId:user.uid,ratedUserId:completionRatingTargetUid,stars:selectedCompletionRating,raterRole:completionRatingRole,raterName:profile?.driverName||profile?.name||user.email||'مستخدم FERRARI',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-  el('completionRating').innerHTML='<h3>تم إرسال تقييمك بنجاح ❤️</h3><p class="rating-hint">شكراً لمساهمتك في تحسين FERRARI</p>';
+  await ref.set({rideId:completionRatingRideId,raterId:user.uid,ratedUserId:completionRatingTargetUid,stars:selectedCompletionRating,raterRole:completionRatingRole,raterName:profile?.driverName||profile?.name||user.email||'مستخدم JAYEK',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  el('completionRating').innerHTML='<h3>تم إرسال تقييمك بنجاح ❤️</h3><p class="rating-hint">شكراً لمساهمتك في تحسين JAYEK</p>';
   updateAccountInfo();
  }catch(e){alert('تعذر حفظ التقييم: '+(e.code||'')+' '+e.message);if(btn)btn.disabled=false;}
 }
@@ -1315,9 +1316,9 @@ async function requestRide(){
    }else if(ride.status==='completed'){
     const completedKey='ferrari-driver-completed-'+rideRef.id;
     let wasCompletedShown=false;try{wasCompletedShown=localStorage.getItem(completedKey)==='1'}catch(e){}
-    if(!wasCompletedShown){try{localStorage.setItem(completedKey,'1')}catch(e){}showFerrariNotice('انتهت الرحلة','أكد السائق إنهاء رحلتك. شكراً لاستخدام فيراري.');playDriverAlertSound();}
+    if(!wasCompletedShown){try{localStorage.setItem(completedKey,'1')}catch(e){}showFerrariNotice('انتهت الرحلة','أكد السائق إنهاء رحلتك. شكراً لاستخدام جايك.');playDriverAlertSound();}
     showCompletionExperience(ride,rideRef.id,'passenger');
-    el('rideSearchStatus').textContent='🏁 اكتملت رحلتك. شكراً لاستخدام فيراري.';
+    el('rideSearchStatus').textContent='🏁 اكتملت رحلتك. شكراً لاستخدام جايك.';
     stopDriverMapTracking();stopPassengerLocationSharing();customerRidePickup=null;customerCurrentRideId=null;el('liveRouteInfo').classList.remove('visible');hideDriverSearch();hidePassengerDriverCard();el('app').classList.remove('ride-accepted');
     const hint=el('mapHint');if(hint)hint.textContent='اكتملت الرحلة';
    }else if(ride.status==='cancelled'){
@@ -1410,7 +1411,7 @@ function notifyDriverNewRide(rideId,r){
  el('driverRideAccept').onclick=()=>acceptRide(rideId);
  playDriverAlertSound();
  if('Notification' in window&&Notification.permission==='granted'){
-  try{new Notification('رحلة جديدة في فيراري',{body:(r.pickupName||'موقع الانطلاق')+' ← '+(r.destinationName||'الوجهة'),tag:'ferrari-'+rideId})}catch(e){}
+  try{new Notification('رحلة جديدة في جايك',{body:(r.pickupName||'موقع الانطلاق')+' ← '+(r.destinationName||'الوجهة'),tag:'ferrari-'+rideId})}catch(e){}
  }
 }
 const declinedRideMemory=new Set();
@@ -1647,7 +1648,7 @@ function hideDriverAcceptedMapCard(){const box=el('driverRideMapCard');if(box){b
 function renderPassengerDriverCard(ride,rideId){
  if(ride&&ride.rideStarted===true){el('app').classList.add('ride-accepted','ride-in-progress');hidePassengerDriverCard();hideDriverSearch();return;}
  const box=el('passengerDriverCard');if(!box)return;
- const name=escapeHtml(ride.driverName||'سائق فيراري'),phone=String(ride.driverPhone||'').replace(/[^+0-9]/g,'');
+ const name=escapeHtml(ride.driverName||'سائق جايك'),phone=String(ride.driverPhone||'').replace(/[^+0-9]/g,'');
  const photo=ride.driverPhotoURL?'<img src="'+String(ride.driverPhotoURL).replace(/"/g,'&quot;')+'" alt="صورة السائق">':'<div class="placeholder">👤</div>';
  const call=phone?'<a href="tel:'+phone+'">اتصال بالسائق</a><a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/'+phone.replace(/^\+/,'')+'">واتساب</a>':'';
  box.innerHTML='<div class="driver-profile-row">'+photo+'<div><div style="font-weight:bold;font-size:17px">'+name+'</div><div style="font-size:12px;color:#777">'+escapeHtml(ride.vehicleType||'')+'</div><div style="font-size:12px;color:#777">'+(phone?'رقم التواصل: '+escapeHtml(ride.driverPhone):'لم يضف السائق رقم هاتف بعد')+'</div></div></div><div class="contact-actions">'+call+'<button class="cancel" type="button" onclick="cancelAcceptedRide(\''+rideId+'\')">إلغاء الرحلة</button></div>';
@@ -1853,7 +1854,7 @@ async function startRide(rideId){
   }
   if(snap.data().rideStarted===true)return;
   await ref.update({rideStarted:true,rideStartedAt:firebase.firestore.FieldValue.serverTimestamp()});
-  showFerrariNotice('بدأت الرحلة','نتمنى لكم رحلة آمنة مع FERRARI.');
+  showFerrariNotice('بدأت الرحلة','نتمنى لكم رحلة آمنة مع JAYEK.');
  }catch(e){alert('تعذر بدء الرحلة: '+(e.code||'')+' — '+e.message)}
 }
 
@@ -1896,7 +1897,7 @@ async function completeRide(rideId){
    stopDriverLocationSharing();
    if(passengerLiveMarker&&map){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
   }
-  alert('تم إنهاء الرحلة. عمولة FERRARI: '+(commissionMinor/100).toFixed(2)+' د.ل. رصيدك الحالي: '+(newBalance/100).toFixed(2)+' د.ل.');
+  alert('تم إنهاء الرحلة. عمولة JAYEK: '+(commissionMinor/100).toFixed(2)+' د.ل. رصيدك الحالي: '+(newBalance/100).toFixed(2)+' د.ل.');
  }catch(e){alert('تعذر إنهاء الرحلة: '+(e.code||'')+' — '+e.message)}
 }
 
@@ -1904,7 +1905,7 @@ async function acceptRide(rideId){
  if(isDeclinedRide(rideId)){alert('سبق أن رفضت هذه الرحلة.');return}
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true){alert('حساب السائق غير معتمد');return}
  if(!driverAccepting){alert('فعّل استقبال الرحلات أولاً.');return}
- const name=el('driverName').value.trim()||localStorage.getItem('ferrariDriverName')||'سائق فيراري';
+ const name=el('driverName').value.trim()||localStorage.getItem('ferrariDriverName')||'سائق جايك';
  const vehicle=el('vehicleType').value.trim()||localStorage.getItem('ferrariVehicleType')||'سيارة';
  try{
   const phone=el('driverPhone')?.value.trim()||localStorage.getItem('ferrariDriverPhone')||profile.driverPhone||'';
@@ -1974,7 +1975,7 @@ setupSearch();
 if("serviceWorker" in navigator){
  window.addEventListener("load",()=>{
   navigator.serviceWorker.register("./sw.js")
-   .then(registration=>{console.log("FERRARI installed-ready:",registration.scope)})
+   .then(registration=>{console.log("JAYEK installed-ready:",registration.scope)})
    .catch(error=>{console.error("Service Worker error:",error)});
  });
 }
