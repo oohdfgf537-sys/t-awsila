@@ -2,16 +2,17 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const html=fs.readFileSync('index.html','utf8');
-const start=html.indexOf('let ferrariPhoneBusy='),end=html.indexOf('async function verifyFerrariPhoneCode',start);
+const start=html.indexOf('let ferrariPhoneBusy='),end=html.indexOf('async function signInGoogleFerrari',start);
 assert.ok(start>=0&&end>start);
-const create=new Function('window','document','fetch','el','message','setTimeout','clearTimeout','console',html.slice(start,end)+'\nreturn {sendFerrariPhoneCode};');
-function harness(actions,loadScript=false){
- const requests=[],messages=[],removed=[],nodes={ferrariPhone:{value:'0910000000'},ferrariSendCode:{disabled:false},ferrariCodeBox:{hidden:true}};
+const create=new Function('window','document','fetch','el','message','setTimeout','clearTimeout','console','auth','firebase','closeLogin','phoneAuthStateKnown',html.slice(start,end)+'\nreturn {sendFerrariPhoneCode,verifyFerrariPhoneCode,setKnown:v=>{phoneAuthStateKnown=v}};');
+function harness(actions,loadScript=false,options={}){
+ const requests=[],messages=[],removed=[],nodes={ferrariPhone:{value:'0910000000'},ferrariSendCode:{disabled:false},ferrariCodeBox:{hidden:true},ferrariCode:{value:'123456'},ferrariVerifyCode:{disabled:false}};
  const api={ready:()=>{throw Error('Remove async/defer from the Turnstile api.js script tag before using turnstile.ready()')},render:(selector,cfg)=>{assert.equal(selector,'#ferrariRecaptcha');assert.equal(cfg.action,'ferrari_phone_public');assert.equal(cfg.execution,'render');actions.shift()(cfg);return 'mock-widget';},remove:id=>removed.push(id)};
  const win=loadScript?{}:{turnstile:api},scripts=[];
  const doc={createElement:()=>({remove(){}}),head:{appendChild(script){scripts.push(script);const cb=new URL(script.src).searchParams.get('onload');assert.ok(cb);assert.equal(typeof win[cb],'function');win.turnstile=api;win[cb]();}}};
- const {sendFerrariPhoneCode:send}=create(win,doc,async(url,opts)=>{requests.push({url,body:JSON.parse(opts.body)});return {ok:true,json:async()=>({success:true,challengeId:'11111111-1111-1111-1111-111111111111'})}},id=>nodes[id],(_,m)=>messages.push(m),()=>1,()=>{},{warn:()=>{}});
- return {send,requests,messages,removed,nodes,scripts};
+ const calls=[],uid='ferrari-phone-'+'a'.repeat(64),auth={currentUser:options.currentUser||null,setPersistence:async p=>calls.push(p),signInWithCustomToken:async token=>{calls.push(token);auth.currentUser={uid};return {user:auth.currentUser}},signOut:async()=>{auth.currentUser=null}};let closed=0;
+ const {sendFerrariPhoneCode:send,verifyFerrariPhoneCode:verify,setKnown}=create(win,doc,async(url,opts)=>{requests.push({url,body:JSON.parse(opts.body)});return {ok:true,json:async()=>url.endsWith('/verify')?({success:true,phoneOwnershipVerified:true,customToken:'mock-custom-token',uid}):({success:true,challengeId:'11111111-1111-1111-1111-111111111111'})}},id=>nodes[id],(_,m)=>messages.push(m),()=>1,()=>{},{warn:()=>{}},auth,{auth:{Auth:{Persistence:{SESSION:'session'}}}},()=>{closed++},options.known!==false);
+ return {send,verify,setKnown,auth,calls,requests,messages,removed,nodes,scripts,closed:()=>closed};
 }
 test('one verified token results in exactly one mocked send',async()=>{const h=harness([c=>c.callback('mock-valid-token')]);await h.send();assert.equal(h.requests.length,1);assert.equal(h.requests[0].body.token,'mock-valid-token');assert.match(h.requests[0].url,/\/public-phone\/send$/);assert.equal(h.nodes.ferrariCodeBox.hidden,false);assert.equal(h.nodes.ferrariSendCode.disabled,false);assert.equal(h.removed.length,1);});
 for(const [name,action] of [['host rejection',c=>c['error-callback']('110200')],['expired challenge',c=>c['expired-callback']()],['interaction timeout',c=>c['timeout-callback']()],['unsupported browser',c=>c['unsupported-callback']()],['empty token',c=>c.callback('')],['render failure',()=>{throw Error('bad render')}]]){
@@ -20,3 +21,10 @@ for(const [name,action] of [['host rejection',c=>c['error-callback']('110200')],
 test('manual retry after a failure obtains a fresh token',async()=>{const h=harness([c=>c['error-callback']('200500'),c=>c.callback('fresh-token')]);await h.send();assert.equal(h.requests.length,0);await h.send();assert.equal(h.requests.length,1);assert.equal(h.requests[0].body.token,'fresh-token');assert.equal(h.removed.length,2);});
 
 test('async script uses the Cloudflare onload callback, never turnstile.ready()',async()=>{const h=harness([c=>c.callback('loaded-token')],true);await h.send();assert.equal(h.scripts.length,1);assert.equal(h.requests.length,1);assert.equal(h.requests[0].body.token,'loaded-token');assert.equal(h.nodes.ferrariSendCode.disabled,false);});
+
+test('TS-300010 retries once using a new widget, and sends only after a fresh token',async()=>{const h=harness([c=>c['error-callback']('300010'),c=>c.callback('fresh-token')]);await h.send();assert.equal(h.requests.length,1);assert.equal(h.requests[0].body.token,'fresh-token');assert.equal(h.removed.length,2);});
+test('persistent TS-300010 fails closed after exactly two widgets',async()=>{const h=harness([c=>c['error-callback']('300010'),c=>c['error-callback']('300010')]);await h.send();assert.equal(h.requests.length,0);assert.equal(h.removed.length,2);assert.match(h.messages.at(-1),/TS-300010/);assert.equal(h.nodes.ferrariSendCode.disabled,false);});
+test('restored Firebase session never performs captcha or requests SMS',async()=>{const h=harness([],false,{currentUser:{uid:'restored'}});await h.send();assert.equal(h.requests.length,0);assert.equal(h.removed.length,0);assert.equal(h.closed(),1);});
+test('wait for initial Firebase auth state before starting a challenge',async()=>{const h=harness([],false,{known:false});await h.send();assert.equal(h.requests.length,0);h.auth.currentUser={uid:'restored'};h.setKnown(true);await h.send();assert.equal(h.requests.length,0);assert.equal(h.closed(),1);});
+test('OTP verification establishes Firebase session without a second captcha; subsequent send is blocked',async()=>{const h=harness([c=>c.callback('first-token')]);await h.send();await h.verify();assert.equal(h.requests.length,2);assert.match(h.requests[1].url,/\/verify$/);assert.equal(h.requests[1].body.token,undefined);assert.deepEqual(h.calls,['session','mock-custom-token']);await h.send();assert.equal(h.requests.length,2);assert.equal(h.removed.length,1);});
+test('authenticated session becoming available during captcha prevents SMS',async()=>{let h;h=harness([c=>{h.auth.currentUser={uid:'restored'};c.callback('unused-token')}]);await h.send();assert.equal(h.requests.length,0);assert.equal(h.removed.length,1);});

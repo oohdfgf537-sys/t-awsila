@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v9-brand";
+const CACHE_NAME = "jayek-app-v10-auth-session";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
