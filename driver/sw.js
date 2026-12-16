@@ -13,25 +13,27 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage(payload => {
-  const title = payload.notification?.title || "FERRARI | فيراري";
+  const title = (payload.notification?.title || "JAYEK | جايك").replace(/Ferrari/gi, "JAYEK").replace(/فيراري/g, "جايك");
 
   const options = {
     body: payload.notification?.body || "لديك إشعار جديد",
-    icon: "../ferrari-icon.svg",
+    icon: "../jayek-icon-192.png",
     data: payload.data || {}
   };
 
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "ferrari-driver-app-v1";
-// Force installed clients to activate the latest FERRARI app shell.
+const CACHE_NAME = "jayek-driver-app-v2-brand";
+// Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "../ferrari-icon.svg"
+  "../jayek-icon-192.png",
+  "../jayek-icon-512.png",
+  "../wallet-withdrawal.js?v=1"
 ];
 
 self.addEventListener("install", event => {
@@ -46,7 +48,7 @@ self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys().then(keys =>
       Promise.all(
-        keys.filter(key => key.startsWith("ferrari-driver-app-") && key !== CACHE_NAME)
+        keys.filter(key => (key.startsWith("ferrari-driver-app-") || key.startsWith("jayek-driver-app-")) && key !== CACHE_NAME)
           .map(key => caches.delete(key))
       )
     ).then(() => self.clients.claim())
@@ -61,15 +63,13 @@ self.addEventListener("fetch", event => {
 
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, {cache:"no-store"})
         .then(response => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache =>
-            cache.put("./index.html", copy)
-          );
+          if(response.ok){const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));}
           return response;
         })
-        .catch(() => caches.match("./index.html"))
+        .catch(async () => (await (await caches.open(CACHE_NAME)).match(event.request)) || Response.error())
     );
     return;
   }
