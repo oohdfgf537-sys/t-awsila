@@ -4,7 +4,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && request.auth.uid.matches('^ferrari-phone-[a-f0-9]{64}$')
+        && request.auth.token.firebase.sign_in_provider == "custom";
     }
 
     function isAdmin() {
@@ -47,10 +49,12 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.role == "customer"
+        && request.resource.data.keys().hasOnly(["email","role","createdAt","fullName","approved","walletBalanceMinor"])
         && request.resource.data.get("approved", false) == false
         && request.resource.data.get("walletBalanceMinor", 0) == 0
         && !("lastCommissionRideId" in request.resource.data)
-        && !("lastWalletTopupId" in request.resource.data);
+        && !("lastWalletTopupId" in request.resource.data)
+        && !("lastWalletWithdrawalId" in request.resource.data);
 
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -76,7 +80,7 @@ service cloud.firestore {
             || request.resource.data.notificationsEnabled is bool
           )
           && request.resource.data.role == resource.data.role
-          && request.resource.data.approved == resource.data.approved;
+          && request.resource.data.get("approved", false) == resource.data.get("approved", false);
       }
 
       function validCommissionBalanceUpdate() {
@@ -102,16 +106,6 @@ service cloud.firestore {
              == oldBalance - getAfter(ledgerPath).data.commissionMinor;
       }
 
-      function validAdminReversal() {
-        let id = request.resource.data.lastWalletReversalId;
-        let ledger = /databases/$(database)/documents/walletReversals/$(id);
-        return isAdmin() && id is string
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["walletBalanceMinor","lastWalletReversalId"])
-          && !exists(ledger) && existsAfter(ledger)
-          && getAfter(ledger).data.driverId == userId
-          && getAfter(ledger).data.balanceBeforeMinor == resource.data.walletBalanceMinor
-          && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
-      }
       function validAdminTopup() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         let id = request.resource.data.lastWalletTopupId;
@@ -125,8 +119,20 @@ service cloud.firestore {
           && getAfter(ledger).data.balanceBeforeMinor == resource.data.get("walletBalanceMinor",0)
           && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
-      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletReversalId"]))
-        || validAdminReversal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
+      function validAdminWithdrawal() {
+        let id = request.resource.data.lastWalletWithdrawalId;
+        let path = /databases/$(database)/documents/walletWithdrawals/$(id);
+        return isAdmin() && id is string
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["walletBalanceMinor","lastWalletWithdrawalId"])
+          && request.resource.data.diff(resource.data).affectedKeys().hasAll(["walletBalanceMinor","lastWalletWithdrawalId"])
+          && get(path).data.status == "pending"
+          && getAfter(path).data.status == "reserved"
+          && getAfter(path).data.driverId == userId
+          && getAfter(path).data.balanceBeforeMinor == resource.data.walletBalanceMinor
+          && getAfter(path).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
+      }
+      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId"]))
+        || validAdminWithdrawal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
         || (signedIn() && request.auth.uid == userId
           && resource.data.role == "customer"
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["fullName"])
@@ -199,6 +205,9 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.customerId == request.auth.uid
         && request.resource.data.status == "pending"
+        && request.resource.data.get("driverId", null) in [null, ""]
+        && request.resource.data.get("driverArrived", false) == false
+        && request.resource.data.get("rideStarted", false) == false
         && request.resource.data.distance is number
         && request.resource.data.distance >= 0
         && request.resource.data.price is number
@@ -222,12 +231,18 @@ service cloud.firestore {
           && request.resource.data.status == "accepted"
           && request.resource.data.driverId == request.auth.uid
           && request.resource.data.customerId == resource.data.customerId
+          && resource.data.customerId != request.auth.uid
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("driverAccepting", false) == true
           && request.resource.data.driverName is string
           && request.resource.data.vehicleType is string
           && request.resource.data.driverPhone is string
           && request.resource.data.driverPhotoURL is string
+          && (!("driverMemberSince" in request.resource.data)
+            || (request.resource.data.driverMemberSince is timestamp
+              && request.resource.data.driverMemberSince <= request.time
+              && request.resource.data.driverMemberSince == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("createdAt", null)))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL"
+            "status","driverId","driverName","vehicleType","driverPhone","driverPhotoURL","driverMemberSince"
           ])
           && (!('walletBalanceMinor' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor > -3000)
         )
@@ -274,6 +289,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["driverLocation"])
           && request.resource.data.driverLocation.lat is number
           && request.resource.data.driverLocation.lng is number
+          && request.resource.data.driverLocation.lat >= -90 && request.resource.data.driverLocation.lat <= 90
+          && request.resource.data.driverLocation.lng >= -180 && request.resource.data.driverLocation.lng <= 180
           && request.resource.data.driverLocation.updatedAt is number
         )
         || (
@@ -284,6 +301,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["passengerLocation"])
           && request.resource.data.passengerLocation.lat is number
           && request.resource.data.passengerLocation.lng is number
+          && request.resource.data.passengerLocation.lat >= -90 && request.resource.data.passengerLocation.lat <= 90
+          && request.resource.data.passengerLocation.lng >= -180 && request.resource.data.passengerLocation.lng <= 180
           && request.resource.data.passengerLocation.updatedAt is number
         )
         || (
@@ -297,6 +316,7 @@ service cloud.firestore {
         || (
           signedIn()
           && resource.data.status == "accepted"
+          && resource.data.get("rideStarted", false) == false
           && request.resource.data.status == "cancelled"
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","cancelledBy"])
           && request.resource.data.cancelledBy == request.auth.uid
@@ -365,23 +385,6 @@ service cloud.firestore {
     }
 
  
-    match /walletReversals/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
-      allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(["driverId","amountMinor","balanceBeforeMinor","balanceAfterMinor","reason","createdAt","adminId"])
-        && request.resource.data.adminId == request.auth.uid
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 300
-        && get(/databases/$(database)/documents/walletTransactions/$(id)).data.type == "topup"
-        && get(/databases/$(database)/documents/walletTransactions/$(id)).data.driverId == request.resource.data.driverId
-        && get(/databases/$(database)/documents/walletTransactions/$(id)).data.amountMinor == request.resource.data.amountMinor
-        && request.resource.data.amountMinor is int && request.resource.data.amountMinor > 0
-        && request.resource.data.balanceBeforeMinor == get(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor
-        && request.resource.data.balanceAfterMinor == request.resource.data.balanceBeforeMinor - request.resource.data.amountMinor
-        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor == request.resource.data.balanceAfterMinor
-        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.lastWalletReversalId == id;
-      allow update, delete: if false;
-    }
     match /walletTransactions/{transactionId} {
       allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
       allow create: if isAdmin()
@@ -408,6 +411,65 @@ service cloud.firestore {
            == (("walletBalanceMinor" in get(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data)
              ? get(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor : 0);
       allow update, delete: if false;
+    }
+
+    // A single live withdrawal per driver; prior requests remain immutable history.
+    match /walletWithdrawalActive/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      function validNext() {
+        let id = request.resource.data.requestId;
+        let p = /databases/$(database)/documents/walletWithdrawals/$(id);
+        return approvedDriver() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["requestId"])
+          && id is string && !exists(p) && existsAfter(p)
+          && getAfter(p).data.driverId == uid && getAfter(p).data.status == "pending";
+      }
+      allow create: if validNext();
+      allow update: if validNext()
+        && get(/databases/$(database)/documents/walletWithdrawals/$(resource.data.requestId)).data.status in ["paid","rejected"];
+      allow delete: if false;
+    }
+
+    match /walletWithdrawals/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if approvedDriver()
+        && request.resource.data.keys().hasOnly(["driverId","amountMinor","status","createdAt"])
+        && request.resource.data.driverId == request.auth.uid
+        && request.resource.data.amountMinor is int && request.resource.data.amountMinor > 0
+        && request.resource.data.amountMinor <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalanceMinor
+        && request.resource.data.status == "pending" && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/walletWithdrawalActive/$(request.auth.uid)).data.requestId == id;
+
+      function validReservation() {
+        let uid = resource.data.driverId;
+        let account = /databases/$(database)/documents/users/$(uid);
+        let before = get(account).data.walletBalanceMinor;
+        let after = before - resource.data.amountMinor;
+        return resource.data.status == "pending" && request.resource.data.status == "reserved"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedAt","reviewedBy","balanceBeforeMinor","balanceAfterMinor"])
+          && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time
+          && resource.data.amountMinor is int && resource.data.amountMinor > 0
+          && before is int && after >= 0
+          && get(account).data.role == "driver" && get(account).data.approved == true
+          && request.resource.data.balanceBeforeMinor == before && request.resource.data.balanceAfterMinor == after
+          && getAfter(account).data.walletBalanceMinor == after
+          && getAfter(account).data.lastWalletWithdrawalId == id;
+      }
+      function validRejection() {
+        return resource.data.status == "pending" && request.resource.data.status == "rejected"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedAt","reviewedBy","reason"])
+          && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time
+          && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 300;
+      }
+      function validPayment() {
+        return resource.data.status == "reserved" && request.resource.data.status == "paid"
+          && resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","paidAt","paymentReference"])
+          && request.resource.data.paidAt == request.time
+          && request.resource.data.paymentReference is string && request.resource.data.paymentReference.size() > 0 && request.resource.data.paymentReference.size() <= 120;
+      }
+      allow update: if isAdmin() && (validReservation() || validRejection() || validPayment());
+      allow delete: if false;
     }
 
     match /walletTopups/{topupId} {
