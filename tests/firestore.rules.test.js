@@ -18,9 +18,13 @@ const {
 const PROJECT_ID = "demo-ferrari-wallet-tests";
 let testEnv;
 
-const driverId = "driver-1";
-const customerId = "customer-1";
-const adminId = "admin-1";
+const phoneUid = (hex) => "ferrari-phone-" + hex.repeat(64);
+const driverId = phoneUid("a");
+const customerId = phoneUid("b");
+const adminId = phoneUid("c");
+const staffId = phoneUid("d");
+const admin2Id = phoneUid("e");
+const otherId = phoneUid("f");
 
 async function seed(dataByPath) {
   await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -32,7 +36,7 @@ async function seed(dataByPath) {
 }
 
 function driverDb(uid = driverId) {
-  return testEnv.authenticatedContext(uid).firestore();
+  return testEnv.authenticatedContext(uid, {firebase:{sign_in_provider:"custom"}}).firestore();
 }
 
 describe("FERRARI Firestore wallet and commission rules", function () {
@@ -174,12 +178,13 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }));
   });
 
-  it("blocks a driver with a negative wallet balance from accepting a ride", async () => {
+  it("blocks a driver at the 30 LYD debt limit from accepting a ride", async () => {
     await seed({
       [`users/${driverId}`]: {
         role: "driver",
         approved: true,
-        walletBalanceMinor: -1
+        driverAccepting: true,
+        walletBalanceMinor: -3000
       },
       "rides/ride-pending": {
         customerId,
@@ -299,22 +304,22 @@ describe("FERRARI Firestore wallet and commission rules", function () {
   it("restricts supervisors to delegated tasks and protects administrator accounts", async () => {
     await seed({
       ["admins/"+adminId]:{role:"admin"},
-      "users/staff":{role:"customer"},
+      ["users/"+staffId]:{role:"customer"},
       "users/other":{role:"driver",approved:true,walletBalanceMinor:0},
       "driverApplications/other":{status:"pending"},
       "walletTopups/other":{driverId:"other",status:"pending",amountMinor:3000},
       "supportTickets/other":{ownerId:"other",status:"pending"},
       "commissionTransactions/other":{driverId:"other"}
     });
-    const admin=driverDb(adminId), staff=driverDb("staff");
-    const ref=doc(admin,"admins/staff");
+    const admin=driverDb(adminId), staff=driverDb(staffId);
+    const ref=doc(admin,"admins/"+staffId);
     await assertSucceeds(setDoc(ref,{role:"supervisor",permissions:["applications","wallet","support"]}));
     for(const path of ["driverApplications/other","walletTopups/other","supportTickets/other"]) await assertSucceeds(getDoc(doc(staff,path)));
     for(const path of ["driverApplications/other","walletTopups/other"]) await assertFails(updateDoc(doc(staff,path),{status:"approved"}));
     await assertFails(updateDoc(doc(staff,"users/other"),{walletBalanceMinor:3000}));
     await assertFails(getDoc(doc(staff,"users/other")));
     await assertFails(getDoc(doc(staff,"commissionTransactions/other")));
-    await assertFails(setDoc(doc(staff,"admins/staff"),{role:"admin"}));
+    await assertFails(setDoc(doc(staff,"admins/"+staffId),{role:"admin"}));
     await assertFails(setDoc(doc(staff,"admins/new"),{role:"supervisor",permissions:["support"]}));
     await assertFails(deleteDoc(doc(admin,"admins/"+adminId)));
     await assertSucceeds(updateDoc(doc(staff,"supportTickets/other"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp()}));
@@ -324,12 +329,20 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertFails(getDoc(doc(staff,"supportTickets/other")));
   });
 
+  it("keeps phone-only authentication restrictions", async () => {
+    await seed({["users/"+driverId]: {role:"driver",approved:true,walletBalanceMinor:5000}});
+    const wrongProvider=testEnv.authenticatedContext(driverId,{firebase:{sign_in_provider:"password"}}).firestore();
+    await assertFails(getDoc(doc(wrongProvider,"users/"+driverId)));
+    const wrongUid=testEnv.authenticatedContext("ordinary-user",{firebase:{sign_in_provider:"custom"}}).firestore();
+    await assertFails(getDoc(doc(wrongUid,"users/ordinary-user")));
+    await assertSucceeds(getDoc(doc(driverDb(),"users/"+driverId)));
+  });
   it("allows one withdrawal request, reserves exactly once, and records manual payment", async () => {
     await seed({
       ["users/"+driverId]: {role:"driver", approved:true, walletBalanceMinor:5000},
       ["users/"+customerId]: {role:"customer", approved:false, walletBalanceMinor:5000},
       ["admins/"+adminId]: {role:"admin"},
-      "admins/admin-2": {role:"admin"}
+      ["admins/"+admin2Id]: {role:"admin"}
     });
     const driver=driverDb(), admin=driverDb(adminId);
     const request=(id,amount,db=driver,uid=driverId)=>{
@@ -344,7 +357,7 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(request("withdraw-1",3000));
     await assertFails(request("duplicate",100));
     const user=doc(admin,"users/"+driverId), req=doc(admin,"walletWithdrawals/withdraw-1");
-    await assertFails(getDoc(doc(driverDb("other"),"walletWithdrawals/withdraw-1")));
+    await assertFails(getDoc(doc(driverDb(otherId),"walletWithdrawals/withdraw-1")));
     await assertFails(updateDoc(doc(driver,"walletWithdrawals/withdraw-1"),{status:"paid"}));
     await assertFails(updateDoc(req,{status:"reserved",reviewedAt:serverTimestamp(),reviewedBy:adminId,balanceBeforeMinor:5000,balanceAfterMinor:2000}));
     const reserve=(after)=>{
@@ -357,7 +370,7 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(reserve(2000));
     await assertFails(reserve(2000));
     await assertFails(request("duplicate-2",100));
-    await assertFails(updateDoc(doc(driverDb("admin-2"),"walletWithdrawals/withdraw-1"),{status:"paid",paidAt:serverTimestamp(),paymentReference:"other-admin"}));
+    await assertFails(updateDoc(doc(driverDb(admin2Id),"walletWithdrawals/withdraw-1"),{status:"paid",paidAt:serverTimestamp(),paymentReference:"other-admin"}));
     await assertSucceeds(updateDoc(req,{status:"paid",paidAt:serverTimestamp(),paymentReference:"receipt-1"}));
     await assertFails(updateDoc(req,{status:"paid",paidAt:serverTimestamp(),paymentReference:"receipt-2"}));
     if((await getDoc(user)).data().walletBalanceMinor!==2000)throw Error("Incorrect balance after refund");
