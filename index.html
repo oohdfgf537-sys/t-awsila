@@ -611,9 +611,16 @@ panel.addEventListener('toggle',()=>{if(!panel.open)reset();});})();
 .admin-task:active{transform:scale(.98)}.admin-task:after{content:'‹';position:absolute;top:18px;left:14px;color:#b91c65;font-size:22px}.admin-task-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#fce7f3;color:#be185d;font-size:24px}.admin-task-icon svg{width:25px;height:25px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.admin-task strong{font-size:19px;color:#be185d}.admin-task small{font-size:11px;color:#806b79;font-weight:400}.admin-footer{text-align:center;color:#a54b75;letter-spacing:2px;font-size:10px;margin:20px 0}
 </style>
 <div class="panel-head"><button class="circle" onclick="adminBack()">←</button><h2 id="adminPageTitle">لوحة إدارة FERRARI</h2><span id="adminHeaderPending" class="admin-pending-badge" hidden></span></div>
-<button type="button" class="admin-logout" onclick="logout()">تسجيل الخروج</button><div id="adminTaskHome"><div class="admin-welcome"><small>FERRARI • ADMIN CONTROL CENTER</small><h3>مرحباً بك، الإدارة</h3><p>إدارة عمليات FERRARI من مكان واحد</p></div><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('security')"><span class="admin-task-icon">🛡️</span><span>الأمن والحماية</span><small>إجراءات الطوارئ والمراجعة</small></button><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span id="adminApplicationsPending" class="admin-pending-badge" hidden></span><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='10' cy='7' r='4'/><path d='M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6'/></svg></span><span>طلبات السائقين</span><small>القبول والرفض</small><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='m5 11 2-6h10l2 6M3 17v-4l2-2h14l2 2v4zM5 17v3m14-3v3M7 14h2m6 0h2'/></svg></span><span>إدارة السائقين</span><small>قائمة السائقين</small><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('driverTracking')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2 20v-3a6 6 0 0 1 12 0v3M16 20v-5m3 5V9m3 11V4"/></svg></span><span>متابعة السائقين</span><small>الإيقاف والتفعيل والمستندات</small><strong id="adminTrackingCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='9' cy='7' r='4'/><path d='M2 21v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3a6 6 0 0 1 3 5v2'/></svg></span><span>المستخدمون</span><small>إدارة الحسابات</small><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span id="adminWalletPending" class="admin-pending-badge" hidden></span><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='5' width='18' height='14' rx='3'/><path d='M3 10h18m-5 5h2'/></svg></span><span>تعبئة المحافظ</span><small>طلبات التعبئة</small></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 0 1 16 0Z'/><circle cx='12' cy='9' r='2.5'/></svg></span><span>الرحلات</span><small>متابعة الرحلات</small><strong id="adminRidesCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('revenue')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V8m5 8V4"/></svg></span><span>الإيرادات والعمولات</span><small>التقارير المالية</small></button><button type="button" class="admin-task" onclick="showAdminTask('monitor')"><span class="admin-task-icon"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span><span>المراقبة المباشرة</span><small>السائقون والرحلات الجارية</small></button><button class="admin-task" onclick="showAdminTask('support')"><span id="adminSupportPending" class="admin-pending-badge" hidden></span><span>الدعم والشكاوى</span><small>متابعة الشكاوى والردود</small></button><button class="admin-task" onclick="showAdminTask('ratings')"><span>⭐ التقييمات</span><small>تقييمات السائقين والركاب</small></button><button class="admin-task" onclick="showAdminTask('supervisors')"><span>إدارة المشرفين</span></button></div><div class="admin-footer">FERRARI • ADMINISTRATION</div></div>
+<button type="button" class="admin-logout" onclick="logout()">تسجيل الخروج</button><div id="adminTaskHome"><div class="admin-welcome"><small>FERRARI • ADMIN CONTROL CENTER</small><h3>مرحباً بك، الإدارة</h3><p>إدارة عمليات FERRARI من مكان واحد</p></div><div class="admin-task-grid"><button type="button" class="admin-task" onclick="showAdminTask('security')"><span class="admin-task-icon">🛡️</span><span>الأمن والحماية</span><small>إجراءات الطوارئ والمراجعة</small></button><button type="button" class="admin-task" onclick="showAdminTask('applications')"><span id="adminApplicationsPending" class="admin-pending-badge" hidden></span><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='10' cy='7' r='4'/><path d='M2 21v-2a7 7 0 0 1 14 0v2M19 8v6m-3-3h6'/></svg></span><span>طلبات السائقين</span><small>القبول والرفض</small><strong id="adminApplicationsCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('drivers')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='m5 11 2-6h10l2 6M3 17v-4l2-2h14l2 2v4zM5 17v3m14-3v3M7 14h2m6 0h2'/></svg></span><span>إدارة السائقين</span><small>قائمة السائقين</small><strong id="adminDriversCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('driverTracking')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2 20v-3a6 6 0 0 1 12 0v3M16 20v-5m3 5V9m3 11V4"/></svg></span><span>متابعة السائقين</span><small>الإيقاف والتفعيل والمستندات</small><strong id="adminTrackingCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('users')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx='9' cy='7' r='4'/><path d='M2 21v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3a6 6 0 0 1 3 5v2'/></svg></span><span>المستخدمون</span><small>إدارة الحسابات</small><strong id="adminUsersCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('wallet')"><span id="adminWalletPending" class="admin-pending-badge" hidden></span><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x='3' y='5' width='18' height='14' rx='3'/><path d='M3 10h18m-5 5h2'/></svg></span><span>إدارة المحافظ</span><small>الشحن وسحب الرصيد</small></button><button type="button" class="admin-task" onclick="showAdminTask('rides')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d='M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 0 1 16 0Z'/><circle cx='12' cy='9' r='2.5'/></svg></span><span>الرحلات</span><small>متابعة الرحلات</small><strong id="adminRidesCount">—</strong></button><button type="button" class="admin-task" onclick="showAdminTask('revenue')"><span class="admin-task-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V8m5 8V4"/></svg></span><span>الإيرادات والعمولات</span><small>التقارير المالية</small></button><button type="button" class="admin-task" onclick="showAdminTask('monitor')"><span class="admin-task-icon"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span><span>المراقبة المباشرة</span><small>السائقون والرحلات الجارية</small></button><button class="admin-task" onclick="showAdminTask('support')"><span id="adminSupportPending" class="admin-pending-badge" hidden></span><span>الدعم والشكاوى</span><small>متابعة الشكاوى والردود</small></button><button class="admin-task" onclick="showAdminTask('ratings')"><span>⭐ التقييمات</span><small>تقييمات السائقين والركاب</small></button><button class="admin-task" onclick="showAdminTask('supervisors')"><span>إدارة المشرفين</span></button></div><div class="admin-footer">FERRARI • ADMINISTRATION</div></div>
 <button class="btn" type="button" onclick="loadAdminDashboard()">تحديث البيانات ↻</button>
-<div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="driverTracking" hidden><h3>متابعة السائقين</h3><div id="adminTrackingDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>تعبئة المحافظ</h3><div id="adminWalletTopups"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
+<div data-admin-task="applications" hidden><h3>طلبات السائقين</h3><div id="adminApplications"></div></div><div data-admin-task="drivers" hidden><h3>إدارة السائقين</h3><div id="adminDrivers"></div></div><div data-admin-task="driverTracking" hidden><h3>متابعة السائقين</h3><div id="adminTrackingDrivers"></div></div><div data-admin-task="users" hidden><h3>المستخدمون</h3><div id="adminUsers"></div></div><div data-admin-task="wallet" hidden><h3>سحب رصيد السائق</h3><form class="admin-record" id="adminWithdrawalForm" onsubmit="submitAdminWithdrawal(event)">
+<label for="adminWithdrawalDriver">السائق</label><select id="adminWithdrawalDriver" required onchange="updateWithdrawalPreview()" style="width:100%;padding:12px;margin:6px 0"><option value="">اختر السائق</option></select>
+<p id="adminWithdrawalBalance">الرصيد الحالي: —</p>
+<label for="adminWithdrawalAmount">المبلغ بالدينار الليبي</label><input id="adminWithdrawalAmount" inputmode="decimal" maxlength="18" required placeholder="مثال: 50" oninput="updateWithdrawalPreview()" style="width:100%;margin:6px 0">
+<label for="adminWithdrawalReason">سبب السحب</label><textarea id="adminWithdrawalReason" maxlength="300" required placeholder="سبب الخصم الإداري" style="width:100%;margin:6px 0"></textarea>
+<p id="adminWithdrawalAfter">الرصيد بعد السحب: —</p><button id="adminWithdrawalSubmit" type="submit" class="admin-reject" disabled>سحب الرصيد</button><p id="adminWithdrawalStatus" role="status"></p>
+<small>يتم الخصم من محفظة السائق فقط؛ لا يتم تحويل نقود خارج التطبيق. لإلغاء عملية شحن بعينها استخدم إلغاء الشحن بدلاً من السحب.</small></form>
+<details class="admin-record"><summary>آخر عمليات السحب</summary><div id="adminWithdrawalHistory"></div></details><h3>طلبات الشحن وإلغاء الشحن</h3><div id="adminWalletTopups"></div></div><div data-admin-task="rides" hidden><h3>الرحلات</h3><div id="adminRides"></div></div>
 <div data-admin-task="security" hidden><h3>مركز الأمن والحماية</h3><p class="msg">دليل الاستجابة للحوادث — لا يمثل مراقبة آلية أو إيقافاً للخادم.</p><button class="btn" onclick="showAdminTask('wallet')">مراجعة المحافظ</button><button class="btn" onclick="showAdminTask('supervisors')">مراجعة صلاحيات المشرفين</button><button class="btn" onclick="showAdminTask('monitor')">متابعة الرحلات</button><h3>إجراءات الطوارئ</h3><p>احفظ السجلات، اعزل الحسابات المتضررة، ألغ الجلسات المخترقة، وراجع المفاتيح والنسخ الاحتياطية قبل إعادة التشغيل.</p><p><a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">لوحة Firebase</a></p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">لوحة Cloudflare</a></p><p>الإيقاف المركزي والتنبيهات الأمنية والنسخ الاحتياطية الآلية غير مفعلة من هذه الصفحة.</p></div><div data-admin-task="revenue" hidden><h3>التقارير المالية</h3><button class="btn" type="button" onclick="loadAdminRevenue()">تحديث الإيرادات ↻</button><div id="adminRevenue" aria-live="polite"></div></div><div data-admin-task="monitor" hidden><p class="msg">حالة الاستقبال لا تعني الاتصال بالإنترنت. المواقع متاحة أثناء الرحلات فقط.</p><div id="adminMonitorMap" style="height:300px;border-radius:18px;overflow:hidden"></div><div id="adminMonitorList" aria-live="polite"></div></div><div data-admin-task="support" hidden><button class="btn" onclick="loadSupport(true)">تحديث الشكاوى</button><div id="adminSupportList"></div></div><div data-admin-task="ratings" hidden><select id="adminRatingFilter" onchange="renderAdminRatings()"><option value="all">جميع التقييمات</option><option value="driver">السائقون</option><option value="passenger">الركاب</option><option value="low">متوسط أقل من 3 نجوم</option></select><button class="btn" onclick="loadAdminRatings()">تحديث التقييمات</button><div id="adminRatingsList"></div></div><div data-admin-task="supervisors" hidden><input id="supervisorUid" placeholder="معرف الحساب UID"><label><input type="checkbox" id="permApplications" checked> مراجعة طلبات السائقين</label><label><input type="checkbox" id="permWallet" checked> مراجعة المحافظ</label><label><input type="checkbox" id="permSupport" checked> الدعم والشكاوى</label><button onclick="saveSupervisor()">حفظ الصلاحيات</button><div id="supervisorList"></div></div><p id="adminMessage" class="msg" aria-live="polite"></p>
 </section>
 <style>
@@ -1190,10 +1197,11 @@ async function showAdminPanel(){
  await loadAdminDashboard();
 }
 function showAdminTask(key){
- const names={security:'الأمن والحماية',applications:'طلبات السائقين',drivers:'إدارة السائقين',driverTracking:'متابعة السائقين',users:'المستخدمون',wallet:'تعبئة المحافظ',rides:'الرحلات',revenue:'الإيرادات والعمولات',monitor:'المراقبة المباشرة',support:'الدعم والشكاوى',ratings:'التقييمات',supervisors:'إدارة المشرفين'};
+ const names={security:'الأمن والحماية',applications:'طلبات السائقين',drivers:'إدارة السائقين',driverTracking:'متابعة السائقين',users:'المستخدمون',wallet:'إدارة المحافظ',rides:'الرحلات',revenue:'الإيرادات والعمولات',monitor:'المراقبة المباشرة',support:'الدعم والشكاوى',ratings:'التقييمات',supervisors:'إدارة المشرفين'};
  el('adminTaskHome').hidden=!!key;
  el('adminPageTitle').textContent=names[key]||'لوحة إدارة FERRARI';
  document.querySelectorAll('[data-admin-task]').forEach(x=>x.hidden=x.dataset.adminTask!==key);
+ if(key==='wallet')loadAdminWithdrawals();
  if(key==='revenue')loadAdminRevenue();
  if(key==='support')loadSupport(true);
  if(key==='ratings')loadAdminRatings();
@@ -1465,6 +1473,70 @@ async function setDriverApproval(uid,approve){
  await loadAdminDashboard();message('adminMessage',approve?'تمت إعادة التفعيل.':'تم إيقاف السائق مع حفظ حسابه ورصيده.');
  }catch(e){message('adminMessage','تعذر تعديل الاعتماد: '+e.message)}
 }
+let withdrawalDrivers=new Map(),withdrawalBusy=false,withdrawalLoadVersion=0;
+function withdrawalMoney(n){return (n/100).toFixed(2)+' د.ل'}
+function withdrawalAmountMinor(value){
+ const v=String(value).trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=1776?1776:1632))).replace('٫','.');
+ if(!/^\d+(?:\.\d{1,2})?$/.test(v))return null;
+ const [whole,frac='']=v.split('.'),n=Number(whole)*100+Number(frac.padEnd(2,'0'));
+ return Number.isSafeInteger(n)&&n>0?n:null;
+}
+function updateWithdrawalPreview(){
+ const row=withdrawalDrivers.get(el('adminWithdrawalDriver').value),amount=withdrawalAmountMinor(el('adminWithdrawalAmount').value),before=row?.balance;
+ const valid=Number.isSafeInteger(before)&&amount!==null&&before>=amount;
+ el('adminWithdrawalBalance').textContent='الرصيد الحالي: '+(Number.isSafeInteger(before)?withdrawalMoney(before):'—');
+ el('adminWithdrawalAfter').textContent='الرصيد بعد السحب: '+(valid?withdrawalMoney(before-amount):'—');
+ el('adminWithdrawalSubmit').disabled=withdrawalBusy||!valid||!isAdminUser;
+}
+async function loadAdminWithdrawals(){
+ if(!user||!isAdminUser)return;
+ const uid=user.uid,version=++withdrawalLoadVersion,select=el('adminWithdrawalDriver'),status=el('adminWithdrawalStatus'),history=el('adminWithdrawalHistory'),previous=select.value;
+ const current=()=>user?.uid===uid&&isAdminUser&&version===withdrawalLoadVersion;
+ withdrawalDrivers=new Map();select.replaceChildren(new Option('اختر السائق',''));updateWithdrawalPreview();
+ status.textContent='جارٍ تحميل الأرصدة...';history.textContent='جارٍ التحميل...';
+ try{
+  const drivers=await db.collection('users').where('role','==','driver').get({source:'server'});
+  if(!current())return;
+  for(const d of drivers.docs){const x=d.data(),balance=x.walletBalanceMinor??0;if(!Number.isSafeInteger(balance))continue;const name=x.driverName||x.fullName||x.name||x.email||d.id;withdrawalDrivers.set(d.id,{name,balance});select.add(new Option(name+' — '+(x.email||d.id)+' — '+withdrawalMoney(balance),d.id));}
+  if(withdrawalDrivers.has(previous))select.value=previous;
+  status.textContent=drivers.empty?'لا توجد حسابات سائقين.':'';
+  updateWithdrawalPreview();
+ }catch(e){if(current())status.textContent='تعذر تحميل الأرصدة: '+(e.code||e.message);}
+ try{
+  const ledger=await db.collection('walletWithdrawals').orderBy('createdAt','desc').limit(30).get({source:'server'});
+  if(!current())return;history.replaceChildren();
+  for(const d of ledger.docs){const x=d.data(),p=document.createElement('p');p.textContent=(withdrawalDrivers.get(x.driverId)?.name||x.driverId)+' — '+withdrawalMoney(x.amountMinor)+' — '+withdrawalMoney(x.balanceBeforeMinor)+' ← '+withdrawalMoney(x.balanceAfterMinor)+' — '+x.reason+' — '+adminDate(x.createdAt)+' — منفذ العملية: '+x.adminId+' — رقم السجل: '+d.id;history.append(p)}
+  if(ledger.empty)history.textContent='لا توجد عمليات سحب.';
+ }catch(e){if(current()){history.textContent='سجل السحب غير متاح: تحقق من نشر قواعد Firestore.';}}
+}
+async function submitAdminWithdrawal(event){
+ event.preventDefault();
+ if(!user||!isAdminUser||withdrawalBusy)return;
+ const uid=user.uid,driverId=el('adminWithdrawalDriver').value,amount=withdrawalAmountMinor(el('adminWithdrawalAmount').value),reason=el('adminWithdrawalReason').value.trim(),row=withdrawalDrivers.get(driverId),status=el('adminWithdrawalStatus');
+ if(!row||amount===null||amount>row.balance||!reason||reason.length>300){status.textContent='حدد السائق والمبلغ المتاح وسبب السحب.';return}
+ const before=row.balance,after=before-amount,ref=db.collection('users').doc(driverId),ledger=db.collection('walletWithdrawals').doc();
+ withdrawalBusy=true;updateWithdrawalPreview();
+ try{
+  const fresh=await ref.get({source:'server'});
+  if(user?.uid!==uid||!isAdminUser)throw Error('تغير حساب الإدارة');
+  if(!fresh.exists||fresh.data().role!=='driver'||fresh.data().walletBalanceMinor!==before){await loadAdminWithdrawals();status.textContent='تغير الرصيد، راجعه ثم أعد المحاولة.';return}
+  if(!confirm('تأكيد سحب '+withdrawalMoney(amount)+' من '+row.name+'؟\nالرصيد قبل السحب: '+withdrawalMoney(before)+'\nالرصيد بعد السحب: '+withdrawalMoney(after)+'\nالسبب: '+reason))return;
+  await db.runTransaction(async tx=>{
+   if(user?.uid!==uid||!isAdminUser)throw Error('تغير حساب الإدارة');
+   const [account,existing]=await Promise.all([tx.get(ref),tx.get(ledger)]);
+   if(existing.exists)throw Error('هذه العملية مسجلة مسبقاً');
+   if(!account.exists||account.data().role!=='driver'||account.data().walletBalanceMinor!==before||after<0)throw Error('تغير الرصيد أو الحساب؛ راجع البيانات مجدداً');
+   tx.update(ref,{walletBalanceMinor:after,lastWalletWithdrawalId:ledger.id});
+   tx.set(ledger,{driverId,amountMinor:amount,balanceBeforeMinor:before,balanceAfterMinor:after,reason,adminId:uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  });
+  if(user?.uid!==uid||!isAdminUser)return;
+  el('adminWithdrawalAmount').value='';el('adminWithdrawalReason').value='';
+  await loadAdminWithdrawals();status.textContent='تم السحب بنجاح. رقم العملية: '+ledger.id;
+  await loadAdminDashboard();
+ }catch(e){
+  if(user?.uid===uid&&isAdminUser){await loadAdminWithdrawals();status.textContent='تعذر تأكيد السحب: '+(e.code||e.message)+' — تحقق من السجل والرصيد قبل إعادة المحاولة. رقم العملية: '+ledger.id;}
+ }finally{withdrawalBusy=false;updateWithdrawalPreview();}
+}
 function renderAdminWalletTopups(items){
  const box=el('adminWalletTopups');if(!box)return;
  const pending=items.filter(x=>(x.status||'pending')==='pending');
@@ -1483,13 +1555,15 @@ async function reverseWalletTopup(id){
  const ledger=db.collection('walletTransactions').doc(id), reversal=db.collection('walletReversals').doc(id);
  const original=await ledger.get({source:'server'});if(!original.exists)throw Error('لا يوجد سجل شحن أصلي');
  const x=original.data(), ref=db.collection('users').doc(x.driverId);
- const snap=await ref.get({source:'server'}), before=snap.data().walletBalanceMinor;
+ const snap=await ref.get({source:'server'}), before=snap.exists?snap.data().walletBalanceMinor:null;
+ if(!Number.isSafeInteger(before)||!Number.isSafeInteger(x.amountMinor)||x.amountMinor<=0||before<x.amountMinor)throw Error('الرصيد المتاح لا يكفي لإلغاء الشحن بالكامل');
+ if((await reversal.get({source:'server'})).exists)throw Error('تم إلغاء الشحن مسبقاً');
  const reason=prompt('سبب إلغاء الشحن');if(!reason?.trim()||reason.length>300)return;
  if(!confirm('إلغاء '+x.amountMinor/100+' د.ل؟ الرصيد قبل: '+before/100+' وبعد: '+(before-x.amountMinor)/100))return;
  await db.runTransaction(async tx=>{
  const [a,b,c]=await Promise.all([tx.get(ledger),tx.get(reversal),tx.get(ref)]);
  if(b.exists)throw Error('تم إلغاء الشحن مسبقاً');
- if(!a.exists||!c.exists||c.data().walletBalanceMinor!==before||!Number.isSafeInteger(before)||!Number.isSafeInteger(x.amountMinor)||x.amountMinor<=0)throw Error('تغير الرصيد أو بيانات العملية، أعد المحاولة');
+ if(!a.exists||!c.exists||c.data().walletBalanceMinor!==before||!Number.isSafeInteger(before)||!Number.isSafeInteger(x.amountMinor)||x.amountMinor<=0||before<x.amountMinor)throw Error('تغير الرصيد أو بيانات العملية، أعد المحاولة');
  tx.update(ref,{walletBalanceMinor:before-x.amountMinor,lastWalletReversalId:id});
  tx.set(reversal,{driverId:x.driverId,amountMinor:x.amountMinor,balanceBeforeMinor:before,balanceAfterMinor:before-x.amountMinor,reason:reason.trim(),adminId:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
  });

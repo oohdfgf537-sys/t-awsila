@@ -174,12 +174,12 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }));
   });
 
-  it("blocks a driver with a negative wallet balance from accepting a ride", async () => {
+  it("blocks a driver at the configured 30 LYD debt limit from accepting a ride", async () => {
     await seed({
       [`users/${driverId}`]: {
         role: "driver",
         approved: true,
-        walletBalanceMinor: -1
+        walletBalanceMinor: -3000
       },
       "rides/ride-pending": {
         customerId,
@@ -197,6 +197,17 @@ describe("FERRARI Firestore wallet and commission rules", function () {
       vehicleType: "economical",
       driverPhone: "000000000",
       driverPhotoURL: ""
+    }));
+  });
+
+  it("allows a driver below the 30 LYD debt limit to accept a ride", async () => {
+    await seed({
+      [`users/${driverId}`]: {role:"driver",approved:true,walletBalanceMinor:-2999},
+      "rides/ride-below-limit":{customerId,status:"pending",distance:2,price:10}
+    });
+    await assertSucceeds(updateDoc(doc(driverDb(),"rides/ride-below-limit"),{
+      status:"accepted",driverId,driverName:"Test Driver",vehicleType:"economical",
+      driverPhone:"000000000",driverPhotoURL:""
     }));
   });
 
@@ -323,4 +334,78 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(deleteDoc(ref));
     await assertFails(getDoc(doc(staff,"supportTickets/other")));
   });
+  describe("administrative wallet withdrawals", function () {
+    const driverPath="users/"+driverId;
+    const withdrawalPath="walletWithdrawals/withdrawal-1";
+    const data=(overrides={})=>({
+      driverId, amountMinor:5000, balanceBeforeMinor:19000, balanceAfterMinor:14000,
+      reason:"Correction", adminId, createdAt:serverTimestamp(), ...overrides
+    });
+    beforeEach(async ()=>{
+      await seed({
+        ["admins/"+adminId]:{role:"admin"},
+        "admins/staff":{role:"supervisor",permissions:["wallet"]},
+        [driverPath]:{role:"driver",approved:true,walletBalanceMinor:19000},
+        ["users/"+customerId]:{role:"customer",walletBalanceMinor:19000},
+        "walletTransactions/original-topup":{type:"topup",driverId,amountMinor:19000}
+      });
+    });
+    const debit=(db,x=data(),target=driverId,id="withdrawal-1")=>{
+      const batch=writeBatch(db);
+      batch.update(doc(db,"users/"+target),{walletBalanceMinor:x.balanceAfterMinor,lastWalletWithdrawalId:id});
+      batch.set(doc(db,"walletWithdrawals/"+id),x);
+      return batch.commit();
+    };
+    it("allows an atomic partial deduction and preserves the original top-up",async()=>{
+      const db=driverDb(adminId);
+      await assertSucceeds(debit(db));
+      if((await getDoc(doc(db,driverPath))).data().walletBalanceMinor!==14000)throw Error("Incorrect debit");
+      if(!(await getDoc(doc(db,"walletTransactions/original-topup"))).exists())throw Error("Top-up lost");
+      await assertSucceeds(getDoc(doc(driverDb(),withdrawalPath)));
+      await assertFails(getDoc(doc(driverDb(customerId),withdrawalPath)));
+      await assertFails(debit(db,data({balanceBeforeMinor:14000,balanceAfterMinor:9000})));
+      await assertFails(updateDoc(doc(db,withdrawalPath),{reason:"Changed"}));
+      await assertFails(deleteDoc(doc(db,withdrawalPath)));
+      if((await getDoc(doc(db,driverPath))).data().walletBalanceMinor!==14000)throw Error("Duplicate debit");
+    });
+    it("allows withdrawing the entire available balance",async()=>{
+      await assertSucceeds(debit(driverDb(adminId),data({amountMinor:19000,balanceAfterMinor:0})));
+    });
+    it("rejects overdraw, invalid amount, wrong balance, missing reason and impersonation",async()=>{
+      const db=driverDb(adminId);
+      for(const x of [
+        data({amountMinor:20000,balanceAfterMinor:-1000}),
+        data({amountMinor:0,balanceAfterMinor:19000}),
+        data({amountMinor:-5000,balanceAfterMinor:24000}),
+        data({amountMinor:50.5,balanceAfterMinor:18949.5}),
+        data({balanceBeforeMinor:20000,balanceAfterMinor:15000}),
+        data({balanceAfterMinor:13000}),
+        data({reason:""}),
+        data({adminId:"forged"})
+      ])await assertFails(debit(db,x));
+      await assertFails(debit(db,data({driverId:customerId}),customerId));
+      await assertFails(debit(db,data({driverId:customerId})));
+    });
+    it("rejects withdrawals from drivers, customers and supervisors",async()=>{
+      for(const uid of [driverId,customerId,"staff"]){
+        await assertFails(debit(driverDb(uid),data({adminId:uid})));
+      }
+    });
+    it("requires both balance and immutable ledger in the same operation",async()=>{
+      const db=driverDb(adminId);
+      await assertFails(updateDoc(doc(db,driverPath),{walletBalanceMinor:14000,lastWalletWithdrawalId:"withdrawal-1"}));
+      await assertFails(updateDoc(doc(db,driverPath),{lastWalletWithdrawalId:"withdrawal-1"}));
+      await assertFails(setDoc(doc(db,withdrawalPath),data()));
+      await assertFails(updateDoc(doc(db,driverPath),{walletBalanceMinor:14000}));
+    });
+    it("blocks a full top-up cancellation from overdraw after a partial deduction",async()=>{
+      const db=driverDb(adminId);
+      await assertSucceeds(debit(db));
+      const batch=writeBatch(db);
+      batch.update(doc(db,driverPath),{walletBalanceMinor:-5000,lastWalletReversalId:"original-topup"});
+      batch.set(doc(db,"walletReversals/original-topup"),data({amountMinor:19000,balanceBeforeMinor:14000,balanceAfterMinor:-5000}));
+      await assertFails(batch.commit());
+    });
+  });
+
 });
