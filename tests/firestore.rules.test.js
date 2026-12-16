@@ -323,4 +323,58 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(deleteDoc(ref));
     await assertFails(getDoc(doc(staff,"supportTickets/other")));
   });
+
+  it("allows one withdrawal request, reserves exactly once, and records manual payment", async () => {
+    await seed({
+      ["users/"+driverId]: {role:"driver", approved:true, walletBalanceMinor:5000},
+      ["users/"+customerId]: {role:"customer", approved:false, walletBalanceMinor:5000},
+      ["admins/"+adminId]: {role:"admin"},
+      "admins/admin-2": {role:"admin"}
+    });
+    const driver=driverDb(), admin=driverDb(adminId);
+    const request=(id,amount,db=driver,uid=driverId)=>{
+      const batch=writeBatch(db);
+      batch.set(doc(db,"walletWithdrawals/"+id),{driverId:uid,amountMinor:amount,status:"pending",createdAt:serverTimestamp()});
+      batch.set(doc(db,"walletWithdrawalActive/"+uid),{requestId:id});
+      return batch.commit();
+    };
+    await assertFails(request("too-much",5001));
+    await assertFails(request("negative",-1));
+    await assertFails(request("customer",100,driverDb(customerId),customerId));
+    await assertSucceeds(request("withdraw-1",3000));
+    await assertFails(request("duplicate",100));
+    const user=doc(admin,"users/"+driverId), req=doc(admin,"walletWithdrawals/withdraw-1");
+    await assertFails(getDoc(doc(driverDb("other"),"walletWithdrawals/withdraw-1")));
+    await assertFails(updateDoc(doc(driver,"walletWithdrawals/withdraw-1"),{status:"paid"}));
+    await assertFails(updateDoc(req,{status:"reserved",reviewedAt:serverTimestamp(),reviewedBy:adminId,balanceBeforeMinor:5000,balanceAfterMinor:2000}));
+    const reserve=(after)=>{
+      const batch=writeBatch(admin);
+      batch.update(user,{walletBalanceMinor:after,lastWalletWithdrawalId:"withdraw-1"});
+      batch.update(req,{status:"reserved",reviewedAt:serverTimestamp(),reviewedBy:adminId,balanceBeforeMinor:5000,balanceAfterMinor:after});
+      return batch.commit();
+    };
+    await assertFails(reserve(1000));
+    await assertSucceeds(reserve(2000));
+    await assertFails(reserve(2000));
+    await assertFails(request("duplicate-2",100));
+    await assertFails(updateDoc(doc(driverDb("admin-2"),"walletWithdrawals/withdraw-1"),{status:"paid",paidAt:serverTimestamp(),paymentReference:"other-admin"}));
+    await assertSucceeds(updateDoc(req,{status:"paid",paidAt:serverTimestamp(),paymentReference:"receipt-1"}));
+    await assertFails(updateDoc(req,{status:"paid",paidAt:serverTimestamp(),paymentReference:"receipt-2"}));
+    if((await getDoc(user)).data().walletBalanceMinor!==2000)throw Error("Incorrect balance after refund");
+    await assertSucceeds(request("next",100));
+    await assertSucceeds(updateDoc(doc(admin,"walletWithdrawals/next"),{status:"rejected",reviewedAt:serverTimestamp(),reviewedBy:adminId,reason:"No receipt"}));
+    await assertSucceeds(request("after-rejection",100));
+  });
+  it("rejects withdrawal reservation when commissions reduced the available balance", async () => {
+    await seed({
+      ["users/"+driverId]: {role:"driver", approved:true, walletBalanceMinor:100},
+      ["admins/"+adminId]: {role:"admin"},
+      "walletWithdrawals/pending":{driverId,amountMinor:500,status:"pending"},
+      ["walletWithdrawalActive/"+driverId]:{requestId:"pending"}
+    });
+    const admin=driverDb(adminId), batch=writeBatch(admin);
+    batch.update(doc(admin,"users/"+driverId),{walletBalanceMinor:-400,lastWalletWithdrawalId:"pending"});
+    batch.update(doc(admin,"walletWithdrawals/pending"),{status:"reserved",reviewedAt:serverTimestamp(),reviewedBy:adminId,balanceBeforeMinor:100,balanceAfterMinor:-400});
+    await assertFails(batch.commit());
+  });
 });
