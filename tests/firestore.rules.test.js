@@ -174,12 +174,12 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }));
   });
 
-  it("blocks a driver with a negative wallet balance from accepting a ride", async () => {
+  it("blocks a driver at the configured 30 LYD debt limit from accepting a ride", async () => {
     await seed({
       [`users/${driverId}`]: {
         role: "driver",
         approved: true,
-        walletBalanceMinor: -1
+        walletBalanceMinor: -3000
       },
       "rides/ride-pending": {
         customerId,
@@ -197,6 +197,17 @@ describe("FERRARI Firestore wallet and commission rules", function () {
       vehicleType: "economical",
       driverPhone: "000000000",
       driverPhotoURL: ""
+    }));
+  });
+
+  it("allows a driver below the 30 LYD debt limit to accept a ride", async () => {
+    await seed({
+      [`users/${driverId}`]: {role:"driver",approved:true,walletBalanceMinor:-2999},
+      "rides/ride-below-limit":{customerId,status:"pending",distance:2,price:10}
+    });
+    await assertSucceeds(updateDoc(doc(driverDb(),"rides/ride-below-limit"),{
+      status:"accepted",driverId,driverName:"Test Driver",vehicleType:"economical",
+      driverPhone:"000000000",driverPhotoURL:""
     }));
   });
 
