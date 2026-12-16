@@ -50,7 +50,8 @@ service cloud.firestore {
         && request.resource.data.get("approved", false) == false
         && request.resource.data.get("walletBalanceMinor", 0) == 0
         && !("lastCommissionRideId" in request.resource.data)
-        && !("lastWalletTopupId" in request.resource.data);
+        && !("lastWalletTopupId" in request.resource.data)
+        && !("lastWalletWithdrawalId" in request.resource.data);
 
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -102,10 +103,31 @@ service cloud.firestore {
              == oldBalance - getAfter(ledgerPath).data.commissionMinor;
       }
 
+      function validAdminWithdrawal() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let id = request.resource.data.get("lastWalletWithdrawalId", "");
+        let ledger = /databases/$(database)/documents/walletWithdrawals/$(id);
+        return isAdmin()
+          && resource.data.role == "driver"
+          && changed.hasOnly(["walletBalanceMinor","lastWalletWithdrawalId"])
+          && changed.hasAll(["walletBalanceMinor","lastWalletWithdrawalId"])
+          && id is string && id.size() > 0
+          && resource.data.walletBalanceMinor is int
+          && request.resource.data.walletBalanceMinor is int
+          && request.resource.data.walletBalanceMinor >= 0
+          && request.resource.data.walletBalanceMinor < resource.data.walletBalanceMinor
+          && !exists(ledger) && existsAfter(ledger)
+          && getAfter(ledger).data.driverId == userId
+          && getAfter(ledger).data.balanceBeforeMinor == resource.data.walletBalanceMinor
+          && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
+      }
+
       function validAdminReversal() {
         let id = request.resource.data.lastWalletReversalId;
         let ledger = /databases/$(database)/documents/walletReversals/$(id);
         return isAdmin() && id is string
+          && resource.data.role == "driver"
+          && request.resource.data.walletBalanceMinor is int && request.resource.data.walletBalanceMinor >= 0
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["walletBalanceMinor","lastWalletReversalId"])
           && !exists(ledger) && existsAfter(ledger)
           && getAfter(ledger).data.driverId == userId
@@ -125,8 +147,8 @@ service cloud.firestore {
           && getAfter(ledger).data.balanceBeforeMinor == resource.data.get("walletBalanceMinor",0)
           && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
-      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletReversalId"]))
-        || validAdminReversal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
+      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletReversalId","lastWalletWithdrawalId"]))
+        || validAdminWithdrawal() || validAdminReversal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
         || (signedIn() && request.auth.uid == userId
           && resource.data.role == "customer"
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["fullName"])
@@ -365,6 +387,33 @@ service cloud.firestore {
     }
 
  
+    match /walletWithdrawals/{id} {
+      function validWithdrawalLedger() {
+        let x = request.resource.data;
+        let account = /databases/$(database)/documents/users/$(x.driverId);
+        let before = get(account).data;
+        let after = getAfter(account).data;
+        return x.keys().hasAll(["driverId","amountMinor","balanceBeforeMinor","balanceAfterMinor","reason","createdAt","adminId"])
+          && x.keys().hasOnly(["driverId","amountMinor","balanceBeforeMinor","balanceAfterMinor","reason","createdAt","adminId"])
+          && x.driverId is string
+          && x.adminId == request.auth.uid
+          && x.createdAt == request.time
+          && x.reason is string && x.reason.size() > 0 && x.reason.size() <= 300
+          && x.amountMinor is int && x.amountMinor > 0
+          && x.balanceBeforeMinor is int && x.balanceBeforeMinor <= 9007199254740991
+          && x.balanceAfterMinor is int && x.balanceAfterMinor >= 0
+          && x.balanceAfterMinor == x.balanceBeforeMinor - x.amountMinor
+          && before.role == "driver" && after.role == "driver"
+          && before.walletBalanceMinor == x.balanceBeforeMinor
+          && after.walletBalanceMinor == x.balanceAfterMinor
+          && after.lastWalletWithdrawalId == id
+          && before.get("lastWalletWithdrawalId", "") != id;
+      }
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if isAdmin() && validWithdrawalLedger();
+      allow update, delete: if false;
+    }
+
     match /walletReversals/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
       allow create: if isAdmin()
@@ -377,6 +426,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/walletTransactions/$(id)).data.amountMinor == request.resource.data.amountMinor
         && request.resource.data.amountMinor is int && request.resource.data.amountMinor > 0
         && request.resource.data.balanceBeforeMinor == get(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor
+        && request.resource.data.balanceAfterMinor is int && request.resource.data.balanceAfterMinor >= 0
         && request.resource.data.balanceAfterMinor == request.resource.data.balanceBeforeMinor - request.resource.data.amountMinor
         && getAfter(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.walletBalanceMinor == request.resource.data.balanceAfterMinor
         && getAfter(/databases/$(database)/documents/users/$(request.resource.data.driverId)).data.lastWalletReversalId == id;
