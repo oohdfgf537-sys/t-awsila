@@ -38,7 +38,9 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isAdmin() && request.auth.uid != adminId
         && (!exists(/databases/$(database)/documents/admins/$(adminId)) || resource.data.role == "supervisor")
-        && request.resource.data.keys().hasOnly(["role","permissions"])
+        && request.resource.data.keys().hasOnly(["role","permissions","displayName"])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 2 && request.resource.data.displayName.size() <= 80
         && request.resource.data.role == "supervisor"
         && request.resource.data.permissions is list
         && request.resource.data.permissions.hasOnly(["support","wallet","applications"]);
@@ -529,6 +531,26 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/walletTransactions/$(topupId))));
       allow delete: if false;
     }
+    match /supervisorActivity/{eventId} {
+      allow read: if isAdmin();
+      function validActivity() {
+        let data = request.resource.data;
+        let actor = get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+        let ticket = /databases/$(database)/documents/supportTickets/$(data.ticketId);
+        return data.keys().hasOnly(["actorUid","actorName","action","ticketId","status","createdAt"])
+          && data.actorUid == request.auth.uid
+          && data.actorName == actor.get("displayName","غير مسمى")
+          && data.action == "support_reply"
+          && data.ticketId is string && data.createdAt == request.time
+          && get(ticket).data.get("lastSupervisorActionId","") != eventId
+          && getAfter(ticket).data.lastSupervisorActionId == eventId
+          && getAfter(ticket).data.updatedAt == request.time
+          && getAfter(ticket).data.status == data.status;
+      }
+      allow create: if supervisorCan("support") && validActivity();
+      allow update, delete: if false;
+    }
+
     match /supportTickets/{ticketId} {
       allow read: if isAdmin() || supervisorCan("support") || (signedIn() && resource.data.ownerId == request.auth.uid);
       allow create: if signedIn()
@@ -544,11 +566,25 @@ service cloud.firestore {
           get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.get("driverId","") == request.auth.uid)))
         && request.resource.data.status == "pending"
         && request.resource.data.createdAt == request.time;
-      allow update: if (isAdmin() || supervisorCan("support"))
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt"])
-        && request.resource.data.status in ["pending","processing","resolved"]
-        && request.resource.data.reply is string && request.resource.data.reply.size() <= 2000
-        && request.resource.data.updatedAt == request.time;
+      function validSupportEdit() {
+        return request.resource.data.status in ["pending","processing","resolved"]
+          && request.resource.data.reply is string && request.resource.data.reply.size() <= 2000
+          && request.resource.data.updatedAt == request.time;
+      }
+      function validSupervisorSupportEdit() {
+        let id = request.resource.data.lastSupervisorActionId;
+        let audit = /databases/$(database)/documents/supervisorActivity/$(id);
+        return supervisorCan("support") && validSupportEdit()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt","lastSupervisorActionId"])
+          && request.resource.data.diff(resource.data).affectedKeys().hasAll(["lastSupervisorActionId"])
+          && id is string && !exists(audit) && existsAfter(audit)
+          && getAfter(audit).data.actorUid == request.auth.uid
+          && getAfter(audit).data.ticketId == ticketId
+          && getAfter(audit).data.status == request.resource.data.status;
+      }
+      allow update: if (isAdmin() && validSupportEdit()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt"]))
+        || validSupervisorSupportEdit();
       allow delete: if false;
     }
 
