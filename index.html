@@ -1029,11 +1029,13 @@ async function loadFerrariPhoneCaptcha(){
  if(ferrariPhoneLoading)return ferrariPhoneLoading;
  ferrariPhoneLoading=new Promise((resolve,reject)=>{
   let script=null,finished=false;
-  const finish=(err)=>{if(finished)return;finished=true;clearTimeout(timer);if(err){if(script)script.remove();reject(err);}else resolve(window.turnstile);};
+  const callbackName='jayekPhoneTurnstileLoaded';
+  const finish=(err)=>{if(finished)return;finished=true;clearTimeout(timer);delete window[callbackName];if(err){if(script)script.remove();reject(err);}else resolve(window.turnstile);};
   const timer=setTimeout(()=>finish(Error('تعذر الاتصال بخدمة الحماية. تحقق من الاتصال وحاول مجدداً.')),20000);
-  const ready=()=>{try{const api=window.turnstile;if(!api||typeof api.ready!=='function')throw Error('تعذر تشغيل خدمة الحماية. حاول مجدداً.');api.ready(()=>{if(typeof api.render==='function')finish();else finish(Error('تعذر تشغيل خدمة الحماية. حاول مجدداً.'));});}catch(e){finish(e);}};
-  if(window.turnstile){ready();return;}
-  script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;script.onload=ready;script.onerror=()=>finish(Error('تعذر تحميل خدمة الحماية. تحقق من الاتصال وحاول مجدداً.'));document.head.appendChild(script);
+  const loaded=()=>{if(typeof window.turnstile?.render==='function')finish();else finish(Error('تعذر تشغيل خدمة الحماية. حاول مجدداً.'));};
+  if(typeof window.turnstile?.render==='function'){loaded();return;}
+  window[callbackName]=loaded;
+  script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload='+callbackName;script.async=true;script.onerror=()=>finish(Error('تعذر تحميل خدمة الحماية. تحقق من الاتصال وحاول مجدداً.'));document.head.appendChild(script);
  }).catch(err=>{ferrariPhoneLoading=null;throw err;});
  return ferrariPhoneLoading;
 }
