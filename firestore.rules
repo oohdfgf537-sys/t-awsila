@@ -54,7 +54,8 @@ service cloud.firestore {
         && request.resource.data.get("walletBalanceMinor", 0) == 0
         && !("lastCommissionRideId" in request.resource.data)
         && !("lastWalletTopupId" in request.resource.data)
-        && !("lastWalletWithdrawalId" in request.resource.data);
+        && !("lastWalletWithdrawalId" in request.resource.data)
+        && !("lastWalletReversalId" in request.resource.data);
 
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -119,6 +120,17 @@ service cloud.firestore {
           && getAfter(ledger).data.balanceBeforeMinor == resource.data.get("walletBalanceMinor",0)
           && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
+      function validAdminReversal() {
+        let id = request.resource.data.lastWalletReversalId;
+        let path = /databases/$(database)/documents/walletReversals/$(id);
+        return isAdmin() && id is string
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["walletBalanceMinor","lastWalletReversalId"])
+          && request.resource.data.diff(resource.data).affectedKeys().hasAll(["walletBalanceMinor","lastWalletReversalId"])
+          && !exists(path) && existsAfter(path)
+          && getAfter(path).data.driverId == userId
+          && getAfter(path).data.balanceBeforeMinor == resource.data.walletBalanceMinor
+          && getAfter(path).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
+      }
       function validAdminWithdrawal() {
         let id = request.resource.data.lastWalletWithdrawalId;
         let path = /databases/$(database)/documents/walletWithdrawals/$(id);
@@ -131,8 +143,8 @@ service cloud.firestore {
           && getAfter(path).data.balanceBeforeMinor == resource.data.walletBalanceMinor
           && getAfter(path).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
-      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId"]))
-        || validAdminWithdrawal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
+      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId"]))
+        || validAdminReversal() || validAdminWithdrawal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
         || (signedIn() && request.auth.uid == userId
           && resource.data.role == "customer"
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["fullName"])
@@ -385,6 +397,33 @@ service cloud.firestore {
     }
 
  
+    // Reverse an existing credited top-up exactly once, without modifying its original ledger.
+    match /walletReversals/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      function validReversal() {
+        let data = request.resource.data;
+        let originalPath = /databases/$(database)/documents/walletTransactions/$(id);
+        let topupPath = /databases/$(database)/documents/walletTopups/$(id);
+        let account = /databases/$(database)/documents/users/$(data.driverId);
+        let original = get(originalPath).data;
+        let before = get(account).data.walletBalanceMinor;
+        return data.keys().hasOnly(["driverId","amountMinor","balanceBeforeMinor","balanceAfterMinor","reason","createdAt","adminId"])
+          && data.driverId is string && data.adminId == request.auth.uid && data.createdAt == request.time
+          && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 300
+          && original.type == "topup" && original.topupId == id && original.driverId == data.driverId
+          && get(topupPath).data.status == "approved"
+          && get(topupPath).data.driverId == data.driverId
+          && get(topupPath).data.amountMinor == data.amountMinor
+          && data.amountMinor is int && data.amountMinor > 0 && data.amountMinor == original.amountMinor
+          && before is int && data.balanceBeforeMinor == before
+          && data.balanceAfterMinor is int && data.balanceAfterMinor == before - data.amountMinor
+          && getAfter(account).data.walletBalanceMinor == data.balanceAfterMinor
+          && getAfter(account).data.lastWalletReversalId == id;
+      }
+      allow create: if isAdmin() && validReversal();
+      allow update, delete: if false;
+    }
+
     match /walletTransactions/{transactionId} {
       allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
       allow create: if isAdmin()

@@ -390,4 +390,57 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     batch.update(doc(admin,"walletWithdrawals/pending"),{status:"reserved",reviewedAt:serverTimestamp(),reviewedBy:adminId,balanceBeforeMinor:100,balanceAfterMinor:-400});
     await assertFails(batch.commit());
   });
+
+  it("reverses a credited topup atomically once by an admin only",async()=>{
+    await seed({
+      ["admins/"+adminId]:{role:"admin"},
+      ["admins/"+staffId]:{role:"supervisor",permissions:["wallet"]},
+      ["users/"+driverId]:{role:"driver",approved:true,walletBalanceMinor:7000},
+      ["users/"+otherId]:{role:"driver",approved:true,walletBalanceMinor:7000},
+      "walletTransactions/reversal-30":{topupId:"reversal-30",type:"topup",driverId,amountMinor:3000,balanceBeforeMinor:4000,balanceAfterMinor:7000},
+      "walletTopups/reversal-30":{driverId,amountMinor:3000,status:"approved"}
+    });
+    const admin=driverDb(adminId);
+    const user=doc(admin,"users/"+driverId), rev=doc(admin,"walletReversals/reversal-30");
+    const data={driverId,amountMinor:3000,balanceBeforeMinor:7000,balanceAfterMinor:4000,reason:"Mistaken topup",createdAt:serverTimestamp(),adminId};
+    const reverse=(db,uid=driverId,fields={})=>{
+      const batch=writeBatch(db), value={...data,...fields};
+      batch.update(doc(db,"users/"+uid),{walletBalanceMinor:value.balanceAfterMinor,lastWalletReversalId:"reversal-30"});
+      batch.set(doc(db,"walletReversals/reversal-30"),value);
+      return batch.commit();
+    };
+    await assertSucceeds(getDoc(rev)); // admin can check that a reversal does not exist
+    await assertFails(setDoc(rev,data));
+    await assertFails(updateDoc(user,{walletBalanceMinor:4000,lastWalletReversalId:"reversal-30"}));
+    await assertFails(updateDoc(user,{lastWalletReversalId:"reversal-30"}));
+    await assertFails(reverse(driverDb(),driverId,{adminId:driverId}));
+    await assertFails(reverse(driverDb(staffId),driverId,{adminId:staffId}));
+    await assertFails(reverse(admin,driverId,{amountMinor:4000,balanceAfterMinor:3000}));
+    await assertFails(reverse(admin,otherId,{driverId:otherId}));
+    await assertFails(reverse(admin,driverId,{reason:""}));
+    await assertFails(reverse(admin,driverId,{balanceBeforeMinor:8000,balanceAfterMinor:5000}));
+    await assertSucceeds(reverse(admin));
+    if((await getDoc(user)).data().walletBalanceMinor!==4000)throw Error("Incorrect reversed balance");
+    await assertSucceeds(getDoc(doc(driverDb(),"walletReversals/reversal-30")));
+    await assertFails(getDoc(doc(driverDb(otherId),"walletReversals/reversal-30")));
+    await assertFails(reverse(admin,driverId,{balanceBeforeMinor:4000,balanceAfterMinor:1000}));
+    await assertFails(updateDoc(rev,{reason:"Edited"}));
+    await assertFails(deleteDoc(rev));
+    if((await getDoc(user)).data().walletBalanceMinor!==4000)throw Error("Repeated reversal changed balance");
+    if((await getDoc(doc(admin,"walletTransactions/reversal-30"))).data().amountMinor!==3000)throw Error("Original transaction changed");
+  });
+
+  it("preserves the existing exact correction when credit was consumed",async()=>{
+    await seed({
+      ["admins/"+adminId]:{role:"admin"},
+      ["users/"+driverId]:{role:"driver",approved:true,walletBalanceMinor:1000},
+      "walletTransactions/reversal-used":{topupId:"reversal-used",type:"topup",driverId,amountMinor:3000},
+      "walletTopups/reversal-used":{driverId,amountMinor:3000,status:"approved"}
+    });
+    const admin=driverDb(adminId), batch=writeBatch(admin);
+    batch.update(doc(admin,"users/"+driverId),{walletBalanceMinor:-2000,lastWalletReversalId:"reversal-used"});
+    batch.set(doc(admin,"walletReversals/reversal-used"),{driverId,amountMinor:3000,balanceBeforeMinor:1000,balanceAfterMinor:-2000,reason:"Correction",adminId,createdAt:serverTimestamp()});
+    await assertSucceeds(batch.commit());
+    if((await getDoc(doc(admin,"users/"+driverId))).data().walletBalanceMinor!==-2000)throw Error("Incorrect correction");
+  });
 });
