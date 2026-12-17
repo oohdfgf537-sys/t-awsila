@@ -1105,21 +1105,9 @@ async function sendFerrariPhoneCode(){
  if(ferrariPhoneBusy||!ferrariPhoneNeedsLogin())return;const p=normalizeFerrariPhone(el('ferrariPhone').value);if(!p){message('ferrariPhoneStatus','أدخل رقم هاتف ليبي صحيح.');return;}
  ferrariPhoneBusy=true;el('ferrariSendCode').disabled=true;
  try{
-  message('ferrariPhoneStatus','جارٍ التحقق الأمني...');
-  let token;
-  try{token=await prepareFerrariPhoneCaptcha();}
-  catch(e){
-   // One fresh challenge for a retryable Cloudflare failure, never retry the SMS request.
-   if(e.turnstileCode!=='300010')throw e;
-   removeFerrariPhoneWidget();
-   await new Promise(resolve=>setTimeout(resolve,1000));
-   if(!ferrariPhoneNeedsLogin())return;
-   message('ferrariPhoneStatus','جارٍ إعادة محاولة التحقق الأمني...');
-   token=await prepareFerrariPhoneCaptcha();
-  }
   if(!ferrariPhoneNeedsLogin())return;
   message('ferrariPhoneStatus','جارٍ إرسال رمز التحقق...');
-  const d=await ferrariPhoneCall('send',{phone:p,token});if(!/^[a-f0-9-]{36}$/i.test(d.challengeId))throw Error('InvalidChallenge');ferrariPhoneChallenge=d.challengeId;ferrariPhoneNumber=p;el('ferrariCodeBox').hidden=false;message('ferrariPhoneStatus','أدخل رمز الرسالة خلال خمس دقائق.');}
+  const d=await ferrariPhoneCall('send',{phone:p});if(!/^[a-f0-9-]{36}$/i.test(d.challengeId))throw Error('InvalidChallenge');ferrariPhoneChallenge=d.challengeId;ferrariPhoneNumber=p;el('ferrariCodeBox').hidden=false;message('ferrariPhoneStatus','أدخل رمز الرسالة خلال خمس دقائق.');}
  catch(e){message('ferrariPhoneStatus','تعذر الإرسال: '+e.message);}
  finally{removeFerrariPhoneWidget();ferrariPhoneBusy=false;el('ferrariSendCode').disabled=false;}
 }
