@@ -1095,7 +1095,7 @@ async function prepareFerrariPhoneCaptcha(){
   const finish=(err,token)=>{if(settled)return;settled=true;clearTimeout(timer);if(err)reject(err);else resolve(token);};
   const timer=setTimeout(()=>finish(Error('انتهت مهلة التحقق الأمني. حاول مجدداً.')),90000);
   try{
-   ferrariPhoneWidget=api.render('#ferrariRecaptcha',{sitekey:'0x4AAAAAAGiETcDp-i5Bpein',action:'ferrari_phone_public',appearance:'interaction-only',execution:'render',retry:'never','refresh-expired':'never','refresh-timeout':'never',callback:token=>{if(typeof token!=='string'||!token.trim()){finish(Error('لم يكتمل التحقق الأمني. حاول مجدداً.'));return;}finish(null,token);},'expired-callback':()=>finish(ferrariCaptchaError('110600')),'timeout-callback':()=>finish(ferrariCaptchaError('110620')),'unsupported-callback':()=>finish(Error('هذا المتصفح لا يدعم التحقق الأمني. افتح جايك في متصفح حديث.')),'error-callback':code=>{finish(ferrariCaptchaError(code));return true;}});
+   ferrariPhoneWidget=api.render('#ferrariRecaptcha',{sitekey:'0x4AAAAAAGiETcDp-i5Bpein',action:'ferrari_phone_public',execution:'render',retry:'never','refresh-expired':'never',callback:token=>{if(typeof token!=='string'||!token.trim()){finish(Error('لم يكتمل التحقق الأمني. حاول مجدداً.'));return;}finish(null,token);},'expired-callback':()=>finish(ferrariCaptchaError('110600')),'timeout-callback':()=>finish(ferrariCaptchaError('110620')),'unsupported-callback':()=>finish(Error('هذا المتصفح لا يدعم التحقق الأمني. افتح جايك في متصفح حديث.')),'error-callback':code=>{finish(ferrariCaptchaError(code));return true;}});
    if(typeof ferrariPhoneWidget!=='string'||!ferrariPhoneWidget)finish(Error('تعذر تشغيل التحقق الأمني. حاول مجدداً.'));
   }catch(e){finish(Error('تعذر تشغيل التحقق الأمني. حاول مجدداً.'));}
  });
@@ -1112,6 +1112,7 @@ async function sendFerrariPhoneCode(){
    // One fresh challenge for a retryable Cloudflare failure, never retry the SMS request.
    if(e.turnstileCode!=='300010')throw e;
    removeFerrariPhoneWidget();
+   await new Promise(resolve=>setTimeout(resolve,1000));
    if(!ferrariPhoneNeedsLogin())return;
    message('ferrariPhoneStatus','جارٍ إعادة محاولة التحقق الأمني...');
    token=await prepareFerrariPhoneCaptcha();
