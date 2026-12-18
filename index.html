@@ -1501,6 +1501,9 @@ function stopAdminAlerts(){
  const toast=el('adminLiveToast');if(toast)toast.remove();
  ['adminMenuPending','adminHeaderPending','adminApplicationsPending','adminWalletPending','adminSupportPending'].forEach(id=>{const e=el(id);if(e)e.hidden=true});
 }
+function playSupportAlert(){
+ if(typeof playDriverAlertSound==='function')playDriverAlertSound();
+}
 function startAdminAlerts(){
  if(!user||!isAdminUser)return;
  if(adminAlertUid===user.uid)return;
@@ -1516,6 +1519,7 @@ function startAdminAlerts(){
    const total=adminAlertCounts[0]+adminAlertCounts[1]+adminAlertCounts[2];
    [['adminMenuPending',total],['adminHeaderPending',total],['adminApplicationsPending',adminAlertCounts[0]],['adminWalletPending',adminAlertCounts[1]],['adminSupportPending',adminAlertCounts[2]]].forEach(([id,n])=>{const e=el(id);if(e){e.textContent=String(n);e.hidden=!n}});
    if(added){
+    if(i===2)playSupportAlert();
     let toast=el('adminLiveToast');if(!toast){toast=document.createElement('button');toast.id='adminLiveToast';toast.className='admin-live-toast';toast.setAttribute('role','status');document.body.appendChild(toast)}
     toast.textContent=i===0?'وصل طلب تسجيل سائق جديد':i===1?'وصل طلب تعبئة محفظة جديد':'وصلت شكوى جديدة';toast.hidden=false;
     toast.onclick=async()=>{toast.hidden=true;await showAdminPanel();showAdminTask(i===0?'applications':i===1?'wallet':'support')};
@@ -1606,6 +1610,7 @@ function openSupportChat(ref,admin,uid,onBack){
  back.textContent='رجوع';title.textContent='دعم جايك';close.textContent='إنهاء المحادثة';send.textContent='إرسال';input.placeholder='اكتب رسالتك...';input.maxLength=2000;input.setAttribute('aria-label','رسالتك');send.type='submit';back.type=close.type='button';notice.setAttribute('role','status');notice.style.cssText='text-align:center;color:#8e365a;font-size:13px';
  header.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;background:white;border-radius:20px;padding:14px';history.style.cssText='flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px 0';form.style.cssText='display:none;gap:8px';input.style.cssText='flex:1;min-width:0;border:1px solid #e5c7d4;border-radius:18px;padding:12px';send.style.cssText='background:#b93870;color:white;border:0;border-radius:24px;padding:13px 18px';back.style.cssText='background:#fce5ef;color:#a82e63;border:0;border-radius:14px;padding:10px';close.style.cssText=back.style.cssText;title.style.color='#a82e63';header.append(back,title);if(admin)header.append(close);form.append(input,send);overlay.append(header,history,notice,form);document.body.append(overlay);
  let ticket=null,rows=[],stopped=false,unsub=[],timer,readyTicket=false,readyMessages=false,busy=false,failed=false;
+ let supportSeenMessages=null,supportSeenReply=null;
  const cleanup=()=>{if(stopped)return;stopped=true;unsub.forEach(f=>f());clearInterval(timer);overlay.remove();if(supportChatCleanup===cleanup)supportChatCleanup=null};
  supportChatCleanup=cleanup;
  const active=()=>!stopped&&user?.uid===uid&&(!admin||isAdminUser||canSupervise('support'));
@@ -1625,8 +1630,8 @@ function openSupportChat(ref,admin,uid,onBack){
  history.scrollTop=history.scrollHeight;};
  const listenerError=e=>{if(!active())return;failed=true;ticket=null;rows=[];history.replaceChildren();input.value='';title.textContent='دعم جايك';notice.textContent='تعذر تحديث المحادثة. ارجع وافتحها مجدداً.';controls();console.warn('Support chat:',e.code||e.message)};
  notice.textContent='جارٍ تحميل المحادثة...';controls();
- unsub.push(ref.onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyTicket=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyTicket){controls();return}if(!s.exists){listenerError(Error('غير متاح'));return}ticket=s.data();render()},listenerError));
- unsub.push(ref.collection('messages').orderBy('createdAt','asc').onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyMessages=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyMessages){controls();return}rows=s.docs.map(d=>d.data());render()},listenerError));
+ unsub.push(ref.onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyTicket=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyTicket){controls();return}if(!s.exists){listenerError(Error('غير متاح'));return}ticket=s.data();const reply=ticket.reply||'';if(!admin&&supportSeenReply!==null&&reply&&reply!==supportSeenReply)playSupportAlert();supportSeenReply=reply;render()},listenerError));
+ unsub.push(ref.collection('messages').orderBy('createdAt','asc').onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyMessages=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyMessages){controls();return}const incoming=s.docs.filter(d=>d.data().senderRole===(admin?'owner':'staff'));const ids=new Set(incoming.map(d=>d.id));if(supportSeenMessages!==null&&incoming.some(d=>!supportSeenMessages.has(d.id)))playSupportAlert();supportSeenMessages=ids;rows=s.docs.map(d=>d.data());render()},listenerError));
  timer=setInterval(()=>{if(!active())cleanup()},1000);
  form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!canWrite()||!text)return;busy=true;controls();try{let identity={name:'صاحب الشكوى',title:''};if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(!active()||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor)}if(!active()||!['pending','processing'].includes(ticket?.status))return;await sendSupportChatMessage(ref,admin,uid,text,identity,active);input.value=''}catch(e){if(active())notice.textContent='تعذر إرسال الرسالة: '+e.message}finally{busy=false;controls()}};
  close.onclick=async()=>{if(!admin||!canWrite()||!confirm('إنهاء المحادثة نهائياً؟ لن يمكن إرسال رسائل جديدة.'))return;busy=true;controls();try{await closeSupportTicket(ref,uid)}catch(e){if(active())notice.textContent='تعذر إغلاق المحادثة: '+e.message}finally{busy=false;controls()}};
