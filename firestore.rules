@@ -29,6 +29,18 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
     }
 
+    // Server-clock suspension; approval and ongoing trip permissions stay unchanged.
+    function driverBanActive(data) {
+      let days = data.get("driverBanDays", 0);
+      return days == -1 || (days in [1,7,30]
+        && data.driverBanStartedAt + duration.value(days, "d") > request.time);
+    }
+
+    function driverMayAccept() {
+      return approvedDriver()
+        && !driverBanActive(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
+    }
+
     function walletBalanceAfter(uid) {
       return getAfter(/databases/$(database)/documents/users/$(uid)).data.walletBalanceMinor;
     }
@@ -105,6 +117,32 @@ service cloud.firestore {
         && (request.resource.data.role == "supervisor" || request.resource.data.permissions == [])
         && linkedStaffEvent(request.resource.data.lastStaffActionId, "staff_manage", adminId);
       allow delete: if false;
+    }
+
+    // Immutable suspension audit; it must be created atomically with the driver's state.
+    match /driverBanEvents/{eventId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validBanEvent();
+      allow update, delete: if false;
+      function validBanEvent() {
+        let d = request.resource.data;
+        let target = /databases/$(database)/documents/users/$(d.driverId);
+        return d.keys().hasOnly(["driverId","actorUid","actorName","actorTitle","action","days","reason","createdAt"])
+          && d.keys().hasAll(["driverId","actorUid","actorName","actorTitle","action","days","reason","createdAt"])
+          && d.driverId is string && d.driverId != request.auth.uid
+          && d.actorUid == request.auth.uid && d.actorName == staffName() && d.actorTitle == staffTitle()
+          && d.createdAt == request.time
+          && d.days is int && d.days in [-1,0,1,7,30]
+          && d.action == (d.days == 0 ? "unban" : "ban")
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 500
+          && exists(target) && get(target).data.role == "driver"
+          && get(target).data.get("lastDriverBanEventId","") != eventId
+          && getAfter(target).data.lastDriverBanEventId == eventId
+          && getAfter(target).data.driverBanDays == d.days
+          && getAfter(target).data.driverBanReason == d.reason
+          && getAfter(target).data.driverBanStartedAt == request.time
+          && getAfter(target).data.driverAccepting == false;
+      }
     }
 
     match /users/{userId} {
@@ -214,7 +252,24 @@ service cloud.firestore {
           && request.resource.data.approved is bool
           && linkedStaffEvent(request.resource.data.lastStaffActionId, "driver_status", userId);
       }
-      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId","role","approved","lastStaffActionId"]))
+      function validDriverBanChange() {
+        let d = request.resource.data;
+        let id = d.get("lastDriverBanEventId", "");
+        let audit = /databases/$(database)/documents/driverBanEvents/$(id);
+        return isAdmin() && userId != request.auth.uid && resource.data.role == "driver"
+          && d.diff(resource.data).affectedKeys().hasOnly(["driverBanDays","driverBanReason","driverBanStartedAt","lastDriverBanEventId","driverAccepting"])
+          && d.diff(resource.data).affectedKeys().hasAll(["lastDriverBanEventId"])
+          && d.driverBanDays is int && d.driverBanDays in [-1,0,1,7,30]
+          && d.driverBanReason is string && d.driverBanReason.size() > 0 && d.driverBanReason.size() <= 500
+          && d.driverBanStartedAt == request.time && d.driverAccepting == false
+          && id is string && !exists(audit) && existsAfter(audit)
+          && getAfter(audit).data.driverId == userId && getAfter(audit).data.actorUid == request.auth.uid;
+      }
+      allow update: if (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["driverAccepting"])
+          || request.resource.data.get("driverAccepting",false) != true
+          || !driverBanActive(resource.data))
+        && ((isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId","role","approved","lastStaffActionId","driverBanDays","driverBanReason","driverBanStartedAt","lastDriverBanEventId"]))
+        || validDriverBanChange()
         || validDriverAdminChange()
         || validAdminReversal() || validAdminWithdrawal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
         || (signedIn() && request.auth.uid == userId
@@ -222,7 +277,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["fullName"])
           && request.resource.data.fullName is string
           && request.resource.data.fullName.size() >= 2
-          && request.resource.data.fullName.size() <= 80);
+          && request.resource.data.fullName.size() <= 80));
       allow delete: if isAdmin();
 
       match /ratings/{ratingId} {
@@ -257,7 +312,7 @@ service cloud.firestore {
     match /driverPresence/{uid} {
       allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow list: if isAdmin();
-      allow create, update: if approvedDriver() && request.auth.uid == uid
+      allow create, update: if driverMayAccept() && request.auth.uid == uid
         && request.resource.data.keys().hasAll(["lat","lng","available","updatedAt"])
         && request.resource.data.keys().hasOnly(["lat","lng","available","updatedAt"])
         && request.resource.data.lat is number
@@ -310,7 +365,7 @@ service cloud.firestore {
         || (signedIn() && (
           resource.data.customerId == request.auth.uid
           || (approvedDriver() && (
-            resource.data.status == "pending"
+            (resource.data.status == "pending" && driverMayAccept())
             || (resource.data.driverId == request.auth.uid
               && resource.data.status in ["accepted","completed","cancelled"])
           ))
@@ -318,7 +373,7 @@ service cloud.firestore {
 
       allow update: if isAdmin()
         || (
-          approvedDriver()
+          driverMayAccept()
           && resource.data.status == "pending"
           && request.resource.data.status == "accepted"
           && request.resource.data.driverId == request.auth.uid
@@ -621,14 +676,20 @@ service cloud.firestore {
           && data.actorUid == request.auth.uid
           && data.actorName == staffName()
           && data.actorTitle == staffTitle()
-          && data.action == "support_reply"
+          && data.action in ["support_reply","support_close"]
           && data.ticketId is string && data.createdAt == request.time
+          && get(ticket).data.status in ["pending","processing"]
           && get(ticket).data.get("lastSupervisorActionId","") != eventId
           && getAfter(ticket).data.lastSupervisorActionId == eventId
-          && getAfter(ticket).data.updatedAt == request.time
           && getAfter(ticket).data.status == data.status
-          && getAfter(ticket).data.replyAuthorName == data.actorName
-          && getAfter(ticket).data.replyAuthorTitle == data.actorTitle;
+          && ((data.action == "support_reply"
+            && getAfter(ticket).data.updatedAt == request.time
+            && getAfter(ticket).data.replyAuthorName == data.actorName
+            && getAfter(ticket).data.replyAuthorTitle == data.actorTitle)
+            || (data.action == "support_close" && data.status == "resolved"
+              && getAfter(ticket).data.closedAt == request.time
+              && getAfter(ticket).data.closedByName == data.actorName
+              && getAfter(ticket).data.closedByTitle == data.actorTitle));
       }
       allow create: if (isAdmin() || supervisorCan("support")) && validActivity();
       allow update, delete: if false;
@@ -657,7 +718,7 @@ service cloud.firestore {
       function validStaffSupportEdit() {
         let id = request.resource.data.lastSupervisorActionId;
         let audit = /databases/$(database)/documents/supervisorActivity/$(id);
-        return (isAdmin() || supervisorCan("support")) && validSupportEdit()
+        return (isAdmin() || supervisorCan("support")) && resource.data.status in ["pending","processing"] && validSupportEdit()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt","lastSupervisorActionId","replyAuthorName","replyAuthorTitle"])
           && request.resource.data.replyAuthorName == staffName()
           && request.resource.data.replyAuthorTitle == staffTitle()
@@ -665,9 +726,25 @@ service cloud.firestore {
           && id is string && !exists(audit) && existsAfter(audit)
           && getAfter(audit).data.actorUid == request.auth.uid
           && getAfter(audit).data.ticketId == ticketId
+          && getAfter(audit).data.action == "support_reply"
           && getAfter(audit).data.status == request.resource.data.status;
       }
-      allow update: if validStaffSupportEdit();
+      function validSupportClose() {
+        let d = request.resource.data;
+        let id = d.lastSupervisorActionId;
+        let audit = /databases/$(database)/documents/supervisorActivity/$(id);
+        return (isAdmin() || supervisorCan("support"))
+          && resource.data.status in ["pending","processing"] && d.status == "resolved"
+          && d.diff(resource.data).affectedKeys().hasOnly(["status","closedAt","closedByName","closedByTitle","lastSupervisorActionId"])
+          && d.diff(resource.data).affectedKeys().hasAll(["lastSupervisorActionId"])
+          && d.closedAt == request.time && d.closedByName == staffName() && d.closedByTitle == staffTitle()
+          && id is string && !exists(audit) && existsAfter(audit)
+          && getAfter(audit).data.actorUid == request.auth.uid
+          && getAfter(audit).data.ticketId == ticketId
+          && getAfter(audit).data.action == "support_close"
+          && getAfter(audit).data.status == "resolved";
+      }
+      allow update: if validStaffSupportEdit() || validSupportClose();
       allow delete: if false;
       match /messages/{messageId} {
         function ticket() { return get(/databases/$(database)/documents/supportTickets/$(ticketId)).data; }
@@ -675,6 +752,7 @@ service cloud.firestore {
         function staff() { return isAdmin() || supervisorCan("support"); }
         allow read: if owner() || staff();
         allow create: if signedIn() && ticket().status in ["pending","processing"]
+          && getAfter(/databases/$(database)/documents/supportTickets/$(ticketId)).data.status in ["pending","processing"]
           && request.resource.data.keys().hasAll(["text","senderRole","senderName","senderTitle","createdAt"])
           && request.resource.data.keys().hasOnly(["text","senderRole","senderName","senderTitle","createdAt"])
           && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
