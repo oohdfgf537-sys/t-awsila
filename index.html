@@ -2746,8 +2746,27 @@ function runOnePayDemo(amount,success){
 el('driverTopupForm').querySelectorAll('input[name="topupMethod"]').forEach(input=>input.addEventListener('change',refreshDriverTopupMethod));
 el('driverTopupAmount').addEventListener('change',()=>{el('driverTopupStatus').textContent='';});
 el('onePayDemoFail').addEventListener('click',()=>runOnePayDemo(Number(el('driverTopupAmount').value),false));
-el('driverTopupDialog').addEventListener('close',event=>{if(!event.currentTarget.open)stopDriverTopupHistory();});
-function openDriverTopup(){if(!driverWalletAllowed())return;startDriverWalletSync();renderDriverWalletBalance();el('driverTopupForm').querySelector('input[value="admin"]').checked=true;refreshDriverTopupMethod();el('driverTopupDialog').showModal();loadDriverTopupHistory();}
+el('driverTopupDialog').addEventListener('close',event=>{if(!event.currentTarget.open){stopDriverTopupHistory();stopWalletPoll();}});
+let walletPollTimer=null,walletPollGeneration=0;
+function stopWalletPoll(){walletPollGeneration++;clearTimeout(walletPollTimer);walletPollTimer=null;}
+function startWalletPoll(){
+ stopWalletPoll();const generation=walletPollGeneration,uid=user?.uid;
+ const current=()=>generation===walletPollGeneration&&user?.uid===uid&&driverWalletAllowed()&&el('driverTopupDialog')?.open;
+ async function tick(){
+  if(!current())return;
+  try{
+   const snap=await db.collection('users').doc(uid).get({source:'server'});
+   if(!current())return;
+   const d=snap.data(),balance=d?.walletBalanceMinor??0;
+   if(snap.exists&&!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites&&d?.role==='driver'&&d.approved===true&&Number.isSafeInteger(balance)){
+    profile.walletBalanceMinor=balance;driverWalletSyncMessage='';renderDriverWalletBalance();
+   }
+  }catch(e){if(current())console.warn('Wallet refresh:',e.code||'unavailable');}
+  finally{if(current())walletPollTimer=setTimeout(tick,3000);}
+ }
+ tick();
+}
+function openDriverTopup(){if(!driverWalletAllowed())return;startDriverWalletSync();renderDriverWalletBalance();el('driverTopupForm').querySelector('input[value="admin"]').checked=true;refreshDriverTopupMethod();el('driverTopupDialog').showModal();loadDriverTopupHistory();startWalletPoll();}
 el('driverTopupForm').addEventListener('submit',async e=>{e.preventDefault();const uid=user?.uid,amount=Number(el('driverTopupAmount').value),status=el('driverTopupStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(!uid||profile?.role!=='driver'||profile.approved!==true||isAdminUser||![3000,5000,10000,20000].includes(amount)||btn.disabled)return;const method=selectedDriverTopupMethod();if(method==='onepay_demo'){runOnePayDemo(amount,true);return;}if(method!=='admin')return;btn.disabled=true;try{const existing=await db.collection('walletTopups').where('driverId','==',uid).get({source:'server'});if(existing.docs.some(d=>d.data().status==='pending')){status.textContent='لديك طلب قيد المراجعة بالفعل.';return;}if(user?.uid!==uid)return;await db.collection('walletTopups').add({driverId:uid,driverEmail:user.email||'',amountMinor:amount,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});status.textContent='تم إرسال الطلب إلى الإدارة.';await loadDriverTopupHistory();}catch(err){status.textContent='تعذر إرسال الطلب: '+(err.code||'حاول مجدداً');}finally{btn.disabled=false;}});
 </script><script src="./wallet-withdrawal.js?v=1"></script></body>
 </html>
