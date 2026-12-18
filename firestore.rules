@@ -33,18 +33,78 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/users/$(uid)).data.walletBalanceMinor;
     }
 
+    function staffName() {
+      return isAdmin() ? "إدارة جايك" : get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get("displayName","غير مسمى");
+    }
+
+    function staffTitle() {
+      return isAdmin() ? "الإدارة الرئيسية" : get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get("displayTitle","مشرف جايك");
+    }
+
+    function validStaffTitle(title) {
+      return title in ["سوبر فايزر","مشرف جايك","الدعم الفني","مبرمج جايك"];
+    }
+
+    // The event must be new and written atomically with its target.
+    function linkedStaffEvent(id, action, targetId) {
+      let path = /databases/$(database)/documents/staffActivity/$(id);
+      return id is string && id.size() > 0 && !exists(path) && existsAfter(path)
+        && getAfter(path).data.actorUid == request.auth.uid
+        && getAfter(path).data.action == action
+        && getAfter(path).data.targetId == targetId;
+    }
+
+    match /staffActivity/{eventId} {
+      allow read: if isAdmin();
+      function validTarget() {
+        let data = request.resource.data;
+        let account = /databases/$(database)/documents/admins/$(data.targetId);
+        let driver = /databases/$(database)/documents/users/$(data.targetId);
+        return (data.action == "staff_manage"
+          && getAfter(account).data.lastStaffActionId == eventId
+          && getAfter(account).data.role == data.status
+          && getAfter(account).data.displayName == data.targetName
+          && getAfter(account).data.displayTitle == data.targetTitle
+          && getAfter(account).data.permissions == data.permissions
+          && (!exists(account) || get(account).data.get("lastStaffActionId","") != eventId))
+          || (data.action == "driver_status"
+            && exists(driver)
+            && get(driver).data.get("lastStaffActionId","") != eventId
+            && getAfter(driver).data.lastStaffActionId == eventId
+            && getAfter(driver).data.role == "driver"
+            && getAfter(driver).data.approved == data.status
+            && data.targetName == "" && data.targetTitle == "" && data.permissions == []);
+      }
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(["actorUid","actorName","actorTitle","action","targetId","targetName","targetTitle","permissions","status","createdAt"])
+        && request.resource.data.keys().hasOnly(["actorUid","actorName","actorTitle","action","targetId","targetName","targetTitle","permissions","status","createdAt"])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName == staffName()
+        && request.resource.data.actorTitle == staffTitle()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.targetId is string
+        && validTarget();
+      allow update, delete: if false;
+    }
+
     match /admins/{adminId} {
       allow get: if isAdmin() || (signedIn() && request.auth.uid == adminId);
       allow list: if isAdmin();
       allow create, update: if isAdmin() && request.auth.uid != adminId
-        && (!exists(/databases/$(database)/documents/admins/$(adminId)) || resource.data.role == "supervisor")
-        && request.resource.data.keys().hasOnly(["role","permissions","displayName"])
+        && (!exists(/databases/$(database)/documents/admins/$(adminId)) || resource.data.role in ["supervisor","revoked"])
+        && exists(/databases/$(database)/documents/users/$(adminId))
+        && request.resource.data.keys().hasOnly(["role","permissions","displayName","displayTitle","lastStaffActionId"])
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 2 && request.resource.data.displayName.size() <= 80
-        && request.resource.data.role == "supervisor"
+        && !request.resource.data.displayName.matches(".*إدارة جايك.*")
+        && !request.resource.data.displayName.matches(".*الإدارة الرئيسية.*")
+        && validStaffTitle(request.resource.data.displayTitle)
+        && request.resource.data.role in ["supervisor","revoked"]
         && request.resource.data.permissions is list
-        && request.resource.data.permissions.hasOnly(["support","wallet","applications"]);
-      allow delete: if isAdmin() && resource.data.role == "supervisor";
+        && request.resource.data.permissions.hasOnly(["support","wallet","applications"])
+        && (request.resource.data.role == "supervisor" || request.resource.data.permissions == [])
+        && linkedStaffEvent(request.resource.data.lastStaffActionId, "staff_manage", adminId);
+      allow delete: if false;
     }
 
     match /users/{userId} {
@@ -145,7 +205,17 @@ service cloud.firestore {
           && getAfter(path).data.balanceBeforeMinor == resource.data.walletBalanceMinor
           && getAfter(path).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
-      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId"]))
+      function validDriverAdminChange() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return isAdmin()
+          && changed.hasOnly(["role","approved","driverAccepting","email","driverName","vehicleType","lastStaffActionId"])
+          && changed.hasAll(["lastStaffActionId"])
+          && request.resource.data.role == "driver"
+          && request.resource.data.approved is bool
+          && linkedStaffEvent(request.resource.data.lastStaffActionId, "driver_status", userId);
+      }
+      allow update: if (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId","role","approved","lastStaffActionId"]))
+        || validDriverAdminChange()
         || validAdminReversal() || validAdminWithdrawal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
         || (signedIn() && request.auth.uid == userId
           && resource.data.role == "customer"
@@ -202,9 +272,17 @@ service cloud.firestore {
     match /driverApplications/{userId} {
       allow create: if signedIn()
         && request.auth.uid == userId
-        && request.resource.data.status == "pending";
+        && request.resource.data.status == "pending"
+        && !request.resource.data.keys().hasAny(["reviewedBy","reviewedAt","reviewAuditVersion"]);
       allow read: if isAdmin() || supervisorCan("applications") || (signedIn() && request.auth.uid == userId);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        && resource.data.status == "pending"
+        && request.resource.data.status in ["approved","rejected"]
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedBy","reviewedAt","reviewAuditVersion"])
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.reviewAuditVersion == 1;
+      allow delete: if false;
     }
 
     match /rides/{rideId} {
@@ -524,7 +602,10 @@ service cloud.firestore {
       allow read: if isAdmin() || supervisorCan("wallet") || (signedIn() && resource.data.driverId == request.auth.uid);
       allow update: if isAdmin()
         && resource.data.status == "pending"
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedAt","reviewedBy"])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reviewedAt","reviewedBy","reviewAuditVersion"])
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.get("reviewAuditVersion",0) in [0,1]
         && (request.resource.data.status == "rejected"
           || (request.resource.data.status == "approved"
             && !exists(/databases/$(database)/documents/walletTransactions/$(topupId))
@@ -535,19 +616,21 @@ service cloud.firestore {
       allow read: if isAdmin();
       function validActivity() {
         let data = request.resource.data;
-        let actor = get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
         let ticket = /databases/$(database)/documents/supportTickets/$(data.ticketId);
-        return data.keys().hasOnly(["actorUid","actorName","action","ticketId","status","createdAt"])
+        return data.keys().hasOnly(["actorUid","actorName","actorTitle","action","ticketId","status","createdAt"])
           && data.actorUid == request.auth.uid
-          && data.actorName == actor.get("displayName","غير مسمى")
+          && data.actorName == staffName()
+          && data.actorTitle == staffTitle()
           && data.action == "support_reply"
           && data.ticketId is string && data.createdAt == request.time
           && get(ticket).data.get("lastSupervisorActionId","") != eventId
           && getAfter(ticket).data.lastSupervisorActionId == eventId
           && getAfter(ticket).data.updatedAt == request.time
-          && getAfter(ticket).data.status == data.status;
+          && getAfter(ticket).data.status == data.status
+          && getAfter(ticket).data.replyAuthorName == data.actorName
+          && getAfter(ticket).data.replyAuthorTitle == data.actorTitle;
       }
-      allow create: if supervisorCan("support") && validActivity();
+      allow create: if (isAdmin() || supervisorCan("support")) && validActivity();
       allow update, delete: if false;
     }
 
@@ -571,20 +654,20 @@ service cloud.firestore {
           && request.resource.data.reply is string && request.resource.data.reply.size() <= 2000
           && request.resource.data.updatedAt == request.time;
       }
-      function validSupervisorSupportEdit() {
+      function validStaffSupportEdit() {
         let id = request.resource.data.lastSupervisorActionId;
         let audit = /databases/$(database)/documents/supervisorActivity/$(id);
-        return supervisorCan("support") && validSupportEdit()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt","lastSupervisorActionId"])
+        return (isAdmin() || supervisorCan("support")) && validSupportEdit()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt","lastSupervisorActionId","replyAuthorName","replyAuthorTitle"])
+          && request.resource.data.replyAuthorName == staffName()
+          && request.resource.data.replyAuthorTitle == staffTitle()
           && request.resource.data.diff(resource.data).affectedKeys().hasAll(["lastSupervisorActionId"])
           && id is string && !exists(audit) && existsAfter(audit)
           && getAfter(audit).data.actorUid == request.auth.uid
           && getAfter(audit).data.ticketId == ticketId
           && getAfter(audit).data.status == request.resource.data.status;
       }
-      allow update: if (isAdmin() && validSupportEdit()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","reply","updatedAt"]))
-        || validSupervisorSupportEdit();
+      allow update: if validStaffSupportEdit();
       allow delete: if false;
     }
 

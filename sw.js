@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v16-wallet-refresh";
+const CACHE_NAME = "jayek-app-v17-staff-identity";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [

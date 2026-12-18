@@ -39,6 +39,21 @@ function driverDb(uid = driverId) {
   return testEnv.authenticatedContext(uid, {firebase:{sign_in_provider:"custom"}}).firestore();
 }
 
+function staffChange(db, uid, {displayName="Named Supervisor",displayTitle="مشرف جايك",permissions=["applications","wallet","support"],role="supervisor",eventId="staff-change",actorUid=adminId,actorName="إدارة جايك"}={}) {
+  const batch=writeBatch(db);
+  batch.set(doc(db,"admins/"+uid),{role,displayName,displayTitle,permissions,lastStaffActionId:eventId});
+  batch.set(doc(db,"staffActivity/"+eventId),{actorUid,actorName,actorTitle:"الإدارة الرئيسية",action:"staff_manage",targetId:uid,targetName:displayName,targetTitle:displayTitle,permissions,status:role,createdAt:serverTimestamp()});
+  return batch.commit();
+}
+
+function staffReply(db, ticketId, eventId, actorUid, actorName, actorTitle, overrides={}) {
+  const batch=writeBatch(db);
+  const status="resolved";
+  batch.update(doc(db,"supportTickets/"+ticketId),{reply:"Answer",status,updatedAt:serverTimestamp(),lastSupervisorActionId:eventId,replyAuthorName:actorName,replyAuthorTitle:actorTitle,...overrides});
+  batch.set(doc(db,"supervisorActivity/"+eventId),{actorUid,actorName,actorTitle,action:"support_reply",ticketId,status,createdAt:serverTimestamp()});
+  return batch.commit();
+}
+
 describe("FERRARI Firestore wallet and commission rules", function () {
   this.timeout(20000);
 
@@ -243,12 +258,12 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     const ledger = doc(db,"walletTransactions/topup-admin");
     const data = {topupId:"topup-admin",driverId,type:"topup",amountMinor:3000,balanceBeforeMinor:-100,balanceAfterMinor:2900,createdAt:serverTimestamp()};
     const wrong = writeBatch(db);
-    wrong.update(topup,{status:"approved"});
+    wrong.update(topup,{status:"approved",reviewedBy:adminId,reviewedAt:serverTimestamp(),reviewAuditVersion:1});
     wrong.update(user,{walletBalanceMinor:5900,lastWalletTopupId:"topup-admin"});
     wrong.set(ledger,{...data,amountMinor:6000,balanceAfterMinor:5900});
     await assertFails(wrong.commit());
     const batch = writeBatch(db);
-    batch.update(topup,{status:"approved"});
+    batch.update(topup,{status:"approved",reviewedBy:adminId,reviewedAt:serverTimestamp(),reviewAuditVersion:1});
     batch.update(user,{walletBalanceMinor:2900,lastWalletTopupId:"topup-admin"});
     batch.set(ledger,data);
     await assertSucceeds(batch.commit());
@@ -291,7 +306,13 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(getDoc(ref));
     await assertFails(getDoc(doc(driverDb(),"supportTickets/test")));
     await assertFails(updateDoc(ref,{reply:"fake",status:"resolved",updatedAt:serverTimestamp()}));
-    await assertSucceeds(updateDoc(doc(driverDb(adminId),"supportTickets/test"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp()}));
+    const admin=driverDb(adminId);
+    await assertFails(updateDoc(doc(admin,"supportTickets/test"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp()}));
+    await assertSucceeds(staffReply(admin,"test","admin-reply",adminId,"إدارة جايك","الإدارة الرئيسية"));
+    const saved=(await getDoc(ref)).data();
+    if(saved.replyAuthorName!=="إدارة جايك"||saved.replyAuthorTitle!=="الإدارة الرئيسية")throw Error("Missing verified identity");
+    await assertFails(getDoc(doc(db,"supervisorActivity/admin-reply")));
+    await assertFails(staffReply(admin,"test","forged-admin-reply",adminId,"Other identity","الإدارة الرئيسية"));
     await assertFails(deleteDoc(doc(driverDb(adminId),"supportTickets/test")));
   });
   it("rejects forged ticket owners and unrelated rides", async () => {
@@ -314,7 +335,8 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     const admin=driverDb(adminId), staff=driverDb(staffId);
     const ref=doc(admin,"admins/"+staffId);
     await assertFails(setDoc(ref,{role:"supervisor",permissions:["applications","wallet","support"]}));
-    await assertSucceeds(setDoc(ref,{role:"supervisor",permissions:["applications","wallet","support"],displayName:"Named Supervisor"}));
+    await assertFails(setDoc(ref,{role:"supervisor",permissions:["applications","wallet","support"],displayName:"Named Supervisor",displayTitle:"مشرف جايك"}));
+    await assertSucceeds(staffChange(admin,staffId,{displayTitle:"سوبر فايزر",eventId:"create-staff"}));
     for(const path of ["driverApplications/other","walletTopups/other","supportTickets/other"]) await assertSucceeds(getDoc(doc(staff,path)));
     for(const path of ["driverApplications/other","walletTopups/other"]) await assertFails(updateDoc(doc(staff,path),{status:"approved"}));
     await assertFails(updateDoc(doc(staff,"users/other"),{walletBalanceMinor:3000}));
@@ -324,12 +346,21 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertFails(setDoc(doc(staff,"admins/new"),{role:"supervisor",permissions:["support"]}));
     await assertFails(deleteDoc(doc(admin,"admins/"+adminId)));
     await assertFails(updateDoc(doc(staff,"supportTickets/other"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp()}));
-    const replyBatch=writeBatch(staff);
-    replyBatch.update(doc(staff,"supportTickets/other"),{reply:"Answer",status:"resolved",updatedAt:serverTimestamp(),lastSupervisorActionId:"audit-1"});
-    replyBatch.set(doc(staff,"supervisorActivity/audit-1"),{actorUid:staffId,actorName:"Named Supervisor",action:"support_reply",ticketId:"other",status:"resolved",createdAt:serverTimestamp()});
-    await assertSucceeds(replyBatch.commit());
+    await assertSucceeds(staffReply(staff,"other","audit-1",staffId,"Named Supervisor","سوبر فايزر"));
+    await assertFails(staffReply(staff,"other","fake-name",staffId,"إدارة جايك","الإدارة الرئيسية"));
+    await assertFails(staffReply(staff,"other","fake-title",staffId,"Named Supervisor","مبرمج جايك"));
+    await assertFails(staffReply(staff,"other","fake-uid",adminId,"Named Supervisor","سوبر فايزر"));
+    await assertFails(staffReply(staff,"other","fake-public",staffId,"Named Supervisor","سوبر فايزر",{replyAuthorName:"إدارة جايك"}));
+    await assertFails(staffReply(staff,"other","audit-1",staffId,"Named Supervisor","سوبر فايزر"));
+    await assertFails(staffChange(admin,staffId,{displayName:"إدارة جايك",eventId:"imposter"}));
+    await assertFails(staffChange(admin,staffId,{displayTitle:"الإدارة الرئيسية",eventId:"forged-title"}));
+    await assertFails(staffChange(admin,staffId,{permissions:["admin"],eventId:"forged-permission"}));
+    await assertFails(staffChange(staff,staffId,{eventId:"self-promote"}));
     await assertFails(updateDoc(doc(staff,"admins/"+staffId),{displayName:"Imposter"}));
-    await assertSucceeds(updateDoc(ref,{displayName:"Renamed Supervisor"}));
+    await assertSucceeds(staffChange(admin,staffId,{displayName:"Renamed Supervisor",displayTitle:"الدعم الفني",eventId:"rename-staff"}));
+    if((await getDoc(doc(admin,"supportTickets/other"))).data().replyAuthorName!=="Named Supervisor")throw Error("Historical public identity changed");
+    await assertFails(updateDoc(doc(admin,"staffActivity/create-staff"),{targetName:"Fake"}));
+    await assertFails(deleteDoc(doc(admin,"staffActivity/create-staff")));
     if((await getDoc(doc(admin,"supervisorActivity/audit-1"))).data().actorName!=="Named Supervisor")throw Error("Historical identity changed");
     await assertFails(updateDoc(doc(admin,"supervisorActivity/audit-1"),{actorName:"Forged"}));
     await assertFails(deleteDoc(doc(admin,"supervisorActivity/audit-1")));
@@ -339,10 +370,40 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     forged.set(doc(staff,"supervisorActivity/audit-2"),{actorUid:staffId,actorName:"Named Supervisor",action:"support_reply",ticketId:"other",status:"resolved",createdAt:serverTimestamp()});
     await assertFails(forged.commit());
     await assertFails(setDoc(doc(staff,"supervisorActivity/audit-3"),{actorUid:staffId,actorName:"Renamed Supervisor",action:"support_reply",ticketId:"other",status:"resolved",createdAt:serverTimestamp()}));
-    await assertSucceeds(updateDoc(ref,{permissions:["support"]}));
+    await assertSucceeds(staffChange(admin,staffId,{displayName:"Renamed Supervisor",displayTitle:"الدعم الفني",permissions:["support"],eventId:"restrict-staff"}));
     await assertFails(getDoc(doc(staff,"walletTopups/other")));
-    await assertSucceeds(deleteDoc(ref));
+    await assertFails(deleteDoc(ref));
+    await assertSucceeds(staffChange(admin,staffId,{displayName:"Renamed Supervisor",displayTitle:"الدعم الفني",permissions:[],role:"revoked",eventId:"revoke-staff"}));
     await assertFails(getDoc(doc(staff,"supportTickets/other")));
+    await assertFails(staffReply(staff,"other","after-revocation",staffId,"Renamed Supervisor","الدعم الفني"));
+    await assertSucceeds(staffChange(admin,staffId,{displayName:"Reinstated Supervisor",displayTitle:"مبرمج جايك",permissions:["support"],eventId:"reinstate-staff"}));
+    await assertSucceeds(staffReply(staff,"other","after-reinstatement",staffId,"Reinstated Supervisor","مبرمج جايك"));
+  });
+
+  it("requires authenticated financial reviewer and preserves balances", async () => {
+    await seed({["admins/"+adminId]:{role:"admin"},["admins/"+admin2Id]:{role:"admin"},["users/"+driverId]:{role:"driver",approved:true,walletBalanceMinor:1000},"walletTopups/reject-me":{driverId,amountMinor:3000,status:"pending"}});
+    const admin=driverDb(adminId),ref=doc(admin,"walletTopups/reject-me");
+    await assertFails(updateDoc(ref,{status:"rejected",reviewedBy:admin2Id,reviewedAt:serverTimestamp(),reviewAuditVersion:1}));
+    await assertFails(updateDoc(ref,{status:"rejected"}));
+    await assertSucceeds(updateDoc(ref,{status:"rejected",reviewedBy:adminId,reviewedAt:serverTimestamp(),reviewAuditVersion:1}));
+    if((await getDoc(doc(admin,"users/"+driverId))).data().walletBalanceMinor!==1000)throw Error("Unexpected balance change");
+    await assertFails(updateDoc(ref,{reviewedBy:admin2Id}));
+  });
+
+  it("requires immutable audit for driver approval and verifies application reviewer", async () => {
+    await seed({["admins/"+adminId]:{role:"admin"},["users/"+driverId]:{role:"customer",approved:false,walletBalanceMinor:0},["driverApplications/"+driverId]:{status:"pending"}});
+    const admin=driverDb(adminId),account=doc(admin,"users/"+driverId),app=doc(admin,"driverApplications/"+driverId);
+    await assertFails(updateDoc(account,{role:"driver",approved:true}));
+    await assertFails(updateDoc(app,{status:"approved",reviewedAt:serverTimestamp(),reviewedBy:staffId,reviewAuditVersion:1}));
+    const batch=writeBatch(admin);
+    batch.update(account,{role:"driver",approved:true,lastStaffActionId:"driver-approved"});
+    batch.set(doc(admin,"staffActivity/driver-approved"),{actorUid:adminId,actorName:"إدارة جايك",actorTitle:"الإدارة الرئيسية",action:"driver_status",targetId:driverId,targetName:"",targetTitle:"",permissions:[],status:true,createdAt:serverTimestamp()});
+    batch.update(app,{status:"approved",reviewedAt:serverTimestamp(),reviewedBy:adminId,reviewAuditVersion:1});
+    await assertSucceeds(batch.commit());
+    await assertFails(updateDoc(account,{approved:false,lastStaffActionId:"driver-approved"}));
+    await assertFails(deleteDoc(doc(admin,"staffActivity/driver-approved")));
+    await assertFails(updateDoc(app,{reviewedBy:staffId}));
+    await assertFails(getDoc(doc(driverDb(),"staffActivity/driver-approved")));
   });
 
   it("keeps phone-only authentication restrictions", async () => {
