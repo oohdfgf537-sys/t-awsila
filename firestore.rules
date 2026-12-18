@@ -400,7 +400,9 @@ service cloud.firestore {
           && (!("driverArrived" in resource.data) || resource.data.driverArrived == false)
           && request.resource.data.status == "accepted"
           && request.resource.data.driverArrived == true
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["driverArrived"])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["driverArrived", "driverArrivedAt"])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["driverArrivedAt"])
+              || request.resource.data.driverArrivedAt == request.time)
         )
         || (
           approvedDriver()

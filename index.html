@@ -2556,6 +2556,22 @@ function previewDriverPhoto(event){
   const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');const scale=Math.min(1,360/Math.max(img.width,img.height));canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);selectedDriverPhoto=canvas.toDataURL('image/jpeg',.72);const preview=el('driverPhotoPreview');preview.src=selectedDriverPhoto;preview.style.display='block';};img.src=reader.result;
  };reader.readAsDataURL(file);
 }
+function renderPickupWait(box,ride){
+ if(ride.status!=='accepted'||ride.driverArrived!==true||ride.rideStarted===true)return;
+ const stamp=ride.driverArrivedAt?.toMillis?.();
+ const node=document.createElement('div');
+ node.style.cssText='background:#fff0f6;color:#a51d59;border-radius:12px;padding:8px;text-align:center;font-weight:bold;margin:6px 0';
+ box.prepend(node);
+ if(!Number.isFinite(stamp)){node.textContent='توقيت الوصول غير متوفر';return;}
+ const tick=()=>{
+  const seconds=Math.max(0,Math.floor((Date.now()-stamp)/1000));
+  const remaining=Math.max(0,180-seconds);
+  const format=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  node.textContent=remaining?'الانتظار المجاني المتبقي: '+format(remaining):'انتهى الانتظار المجاني — '+format(seconds-180)+' إضافية (دون رسوم حالياً)';
+ };
+ tick();
+ const timer=setInterval(()=>{if(!node.isConnected||!box.classList.contains('visible')){clearInterval(timer);return;}tick();},1000);
+}
 function renderDriverAcceptedMapCard(ride,rideId){
  watchChatNotice(rideId);
  const box=el('driverRideMapCard');if(!box)return;
@@ -2583,6 +2599,7 @@ function renderDriverAcceptedMapCard(ride,rideId){
   }
  });
  box.classList.add('visible');
+ renderPickupWait(box,ride);
 }
 function hideDriverAcceptedMapCard(){el('app').classList.remove('driver-trip-active');const box=el('driverRideMapCard');if(box){box.classList.remove('visible');box.innerHTML='';}}
 let ferrariRatingCache=new Map();
@@ -2611,6 +2628,7 @@ function renderPassengerDriverCard(ride,rideId){
  ferrariRatingCache.get(ride.driverId).then(v=>rating.textContent=v);
  }else rating.textContent='التقييم غير متاح';
  box.classList.add('visible');
+ renderPickupWait(box,ride);
 }
 let chatNoticeRide=null,chatNoticeUid=null,chatNoticeOff=null,chatNoticeStatusOff=null,chatNoticeCount=0,chatNoticeReady=false,chatNoticeSeen=new Set();
 function paintChatNotice(){const b=el('chatNoticeBadge');if(!b)return;b.hidden=!chatNoticeRide||!chatNoticeCount;b.textContent=chatNoticeCount>99?'99+':String(chatNoticeCount);el('chatNoticeButton').hidden=!chatNoticeRide;}
@@ -2821,7 +2839,7 @@ async function markDriverArrived(rideId){
   const ref=db.collection('rides').doc(rideId),snap=await ref.get();
   if(!snap.exists||snap.data().driverId!==user.uid||snap.data().status!=='accepted'){alert('لا يمكن تأكيد الوصول لهذه الرحلة.');return}
   if(snap.data().driverArrived===true)return;
-  await ref.update({driverArrived:true});
+  await ref.update({driverArrived:true,driverArrivedAt:firebase.firestore.FieldValue.serverTimestamp()});
   showFerrariNotice('تم تأكيد الوصول','تم إرسال إشعار الوصول إلى الراكب.');
  }catch(e){alert('تعذر تأكيد الوصول: '+(e.code||'')+' — '+e.message)}
 }
