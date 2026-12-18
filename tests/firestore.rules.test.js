@@ -8,6 +8,10 @@ const {
   doc,
   setDoc,
   getDoc,
+  getDocs,
+  collection,
+  query,
+  where,
   deleteDoc,
   writeBatch,
   updateDoc,
@@ -640,6 +644,92 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     const closed=(await getDoc(ticket)).data();
     if(closed.status!=="resolved"||closed.reply!=="First staff reply")throw Error("Closure lost original reply");
     await assertFails(setDoc(doc(owner,"supportTickets/review/messages/after-close"),{text:"More",senderRole:"owner",senderName:"صاحب الشكوى",senderTitle:"",createdAt:serverTimestamp()}));
+  });
+
+  function debtBatch(db,{id="debt-1",uid=driverId,before=2000,amount=5000,reverse=false,actorUid=adminId,reason="Test charge",overrides={},userOverrides={}}={}){
+    const batch=writeBatch(db),after=before+(reverse?amount:-amount);
+    batch.update(doc(db,"users/"+uid),{walletBalanceMinor:after,[reverse?"lastWalletDebtReversalId":"lastWalletDebtId"]:id,...userOverrides});
+    batch.set(doc(db,(reverse?"walletDebtReversals":"walletDebts")+"/"+id),{driverId:uid,amountMinor:amount,balanceBeforeMinor:before,balanceAfterMinor:after,reason,actorUid,actorName:"إدارة جايك",actorTitle:"الإدارة الرئيسية",createdAt:serverTimestamp(),...overrides});
+    return batch.commit();
+  }
+  async function seedDebt(){
+    await seed({["admins/"+adminId]:{role:"admin"},["admins/"+staffId]:{role:"supervisor",permissions:["wallet"]},["users/"+driverId]:{role:"driver",approved:true,driverAccepting:true,walletBalanceMinor:2000},["users/"+otherId]:{role:"driver",approved:true,walletBalanceMinor:4000},["users/"+customerId]:{role:"customer",walletBalanceMinor:2000},"rides/debt-pending":{customerId,status:"pending",distance:2,price:10}});
+  }
+  it("admin debt is atomic, visible only to its owner/admin, and blocks new ride acceptance at -30",async()=>{
+    await seedDebt();
+    const admin=driverDb(adminId),driver=driverDb(),other=driverDb(otherId),staff=driverDb(staffId);
+    await assertSucceeds(debtBatch(admin));
+    const balance=(await assertSucceeds(getDoc(doc(driver,"users/"+driverId)))).data().walletBalanceMinor;
+    if(balance!==-3000)throw Error("incorrect debit");
+    await assertSucceeds(getDoc(doc(driver,"walletDebts/debt-1")));
+    await assertSucceeds(getDocs(query(collection(driver,"walletDebts"),where("driverId","==",driverId))));
+    await assertFails(getDocs(collection(driver,"walletDebts")));
+    await assertFails(getDocs(query(collection(other,"walletDebts"),where("driverId","==",driverId))));
+    await assertSucceeds(getDoc(doc(admin,"walletDebts/debt-1")));
+    await assertFails(getDoc(doc(other,"walletDebts/debt-1")));
+    await assertFails(getDoc(doc(staff,"walletDebts/debt-1")));
+    await assertFails(updateDoc(doc(admin,"walletDebts/debt-1"),{reason:"edited"}));
+    await assertFails(deleteDoc(doc(admin,"walletDebts/debt-1")));
+    const acceptance={status:"accepted",driverId,driverName:"Test Driver",vehicleType:"economical",driverPhone:"000000000",driverPhotoURL:""};
+    await assertFails(updateDoc(doc(driver,"rides/debt-pending"),acceptance));
+    await assertSucceeds(debtBatch(admin,{reverse:true,before:-3000}));
+    if((await getDoc(doc(driver,"users/"+driverId))).data().walletBalanceMinor!==2000)throw Error("incorrect reversal");
+    await assertSucceeds(updateDoc(doc(driver,"rides/debt-pending"),acceptance));
+  });
+  it("rejects unpaired writes, forged identity, invalid amounts and unauthorized or mixed debt operations",async()=>{
+    await seedDebt();const admin=driverDb(adminId),driver=driverDb(),staff=driverDb(staffId);
+    await assertFails(debtBatch(driver,{actorUid:driverId}));
+    await assertFails(debtBatch(staff,{actorUid:staffId}));
+    await assertFails(debtBatch(admin,{uid:customerId}));
+    await assertFails(debtBatch(admin,{amount:0}));
+    await assertFails(debtBatch(admin,{amount:-1}));
+    await assertFails(debtBatch(admin,{amount:1.5}));
+    await assertFails(debtBatch(admin,{amount:1000001}));
+    await assertFails(debtBatch(admin,{reason:" \t "}));
+    await assertFails(debtBatch(admin,{actorUid:staffId}));
+    await assertFails(debtBatch(admin,{overrides:{actorName:"Fake"}}));
+    await assertFails(debtBatch(admin,{overrides:{balanceAfterMinor:-2999}}));
+    await assertFails(debtBatch(admin,{overrides:{driverId:otherId}}));
+    await assertFails(debtBatch(admin,{userOverrides:{approved:false}}));
+    await assertFails(updateDoc(doc(admin,"users/"+driverId),{walletBalanceMinor:-3000,lastWalletDebtId:"missing"}));
+    await assertFails(updateDoc(doc(admin,"users/"+driverId),{lastWalletDebtId:"forged"}));
+    await assertFails(setDoc(doc(admin,"walletDebts/alone"),{driverId,amountMinor:5000,balanceBeforeMinor:2000,balanceAfterMinor:-3000,reason:"Alone",actorUid:adminId,actorName:"إدارة جايك",actorTitle:"الإدارة الرئيسية",createdAt:serverTimestamp()}));
+    if((await getDoc(doc(driver,"users/"+driverId))).data().walletBalanceMinor!==2000)throw Error("invalid write mutated balance");
+  });
+  it("reverses exactly the original debit once while preserving subsequent credits",async()=>{
+    await seedDebt();const admin=driverDb(adminId),driver=driverDb();
+    await assertFails(debtBatch(admin,{id:"missing",reverse:true,before:2000}));
+    await assertSucceeds(debtBatch(admin));
+    await assertSucceeds(setDoc(doc(driver,"walletTopups/debt-topup"),{driverId,driverEmail:"driver@example.test",amountMinor:3000,status:"pending",createdAt:serverTimestamp()}));
+    const credit=writeBatch(admin);
+    credit.update(doc(admin,"walletTopups/debt-topup"),{status:"approved",reviewedBy:adminId,reviewedAt:serverTimestamp(),reviewAuditVersion:1});
+    credit.update(doc(admin,"users/"+driverId),{walletBalanceMinor:0,lastWalletTopupId:"debt-topup"});
+    credit.set(doc(admin,"walletTransactions/debt-topup"),{topupId:"debt-topup",driverId,type:"topup",amountMinor:3000,balanceBeforeMinor:-3000,balanceAfterMinor:0,createdAt:serverTimestamp()});
+    await assertSucceeds(credit.commit());
+    await assertFails(debtBatch(admin,{reverse:true,before:0,amount:4999}));
+    await assertFails(debtBatch(admin,{reverse:true,uid:otherId,before:4000}));
+    await assertSucceeds(debtBatch(admin,{reverse:true,before:0}));
+    await assertSucceeds(getDoc(doc(driver,"walletDebtReversals/debt-1")));
+    if((await getDoc(doc(driver,"users/"+driverId))).data().walletBalanceMinor!==5000)throw Error("later credit lost");
+    await assertFails(debtBatch(admin,{reverse:true,before:5000}));
+    await assertFails(debtBatch(admin,{before:5000}));
+    await assertFails(deleteDoc(doc(admin,"walletDebtReversals/debt-1")));
+    await assertFails(updateDoc(doc(admin,"walletDebtReversals/debt-1"),{reason:"altered"}));
+  });
+
+
+  it("preserves commission settlement for the current ride even when admin debt exceeds the stopping limit",async()=>{
+    await seedDebt();const admin=driverDb(adminId),driver=driverDb();
+    await seed({"rides/debt-in-progress":{customerId,driverId,status:"accepted",rideStarted:true,price:20}});
+    await assertSucceeds(debtBatch(admin,{amount:6000}));
+    const batch=writeBatch(driver);
+    batch.update(doc(driver,"rides/debt-in-progress"),{status:"completed"});
+    batch.update(doc(driver,"users/"+driverId),{walletBalanceMinor:-4200,lastCommissionRideId:"debt-in-progress"});
+    batch.set(doc(driver,"commissionTransactions/debt-in-progress"),{rideId:"debt-in-progress",driverId,customerId,fareMinor:2000,commissionMinor:200,rateBasisPoints:1000,balanceBeforeMinor:-4000,balanceAfterMinor:-4200,createdAt:serverTimestamp()});
+    await assertSucceeds(batch.commit());
+    if((await getDoc(doc(driver,"users/"+driverId))).data().walletBalanceMinor!==-4200)throw Error("incorrect final balance");
+    await assertSucceeds(debtBatch(admin,{amount:6000,reverse:true,before:-4200}));
+    if((await getDoc(doc(driver,"users/"+driverId))).data().walletBalanceMinor!==1800)throw Error("commission lost");
   });
 
 });
