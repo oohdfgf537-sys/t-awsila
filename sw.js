@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v13-limited-sms";
+const CACHE_NAME = "jayek-app-v14-onepay-demo";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
