@@ -689,6 +689,8 @@ const firebaseConfig={
  appId:"1:200480445099:web:2be93d9778ba54c84b1dee"
 };
 let auth=null,db=null,storage=null,user=null,profile=null,isAdminUser=false;
+let driverWalletUnsubscribe=null,driverWalletSyncUid=null,driverWalletSyncGeneration=0,driverTopupHistoryUnsubscribe=null,driverTopupHistoryGeneration=0;
+let driverWalletSyncMessage='';
 let authMode='login',map=null,start=null,end=null,route=null,userMarker=null;
 let startMarker=null,endMarker=null,ridesListener=null,driverListener=null,activeRidesListener=null,currentRideListener=null;
 let searchResults={pickup:[],destination:[]},selectedCar='standard';
@@ -766,6 +768,8 @@ auth.onAuthStateChanged(async u=>{
  stopChatNotice();closeFerrariChat();
  if(!u)stopDriverPresence(false);
  stopAdminAlerts();
+ stopDriverWalletSync();stopDriverTopupHistory();
+ const walletDialog=el('driverTopupDialog');if(walletDialog?.open)walletDialog.close();
  user=u;supervisorPermissions=[];
  el("driverWalletBadge").hidden=true;
  if(u){
@@ -1195,6 +1199,7 @@ let supervisorPermissions=[];
 function canSupervise(task){return isAdminUser||supervisorPermissions.includes(task)}
 async function loadProfile(){
  if(!user||!db)return;
+ const loadUid=user.uid;
  try{
   // لا نعتمد على البريد الإلكتروني: صلاحية الإدارة تُقرأ من وثيقة admins الخاصة بهذا الحساب.
   const adminSnap=await db.collection('admins').doc(user.uid).get();
@@ -1223,6 +1228,7 @@ async function loadProfile(){
   const adminButton=el('adminMenuButton');
   if(adminButton)adminButton.style.display=isAdminUser?'block':'none';
  if(isAdminUser)startAdminAlerts();else stopAdminAlerts();
+  if(user?.uid===loadUid)startDriverWalletSync();
   await updateAccountInfo();
  }catch(e){
   isAdminUser=false;stopAdminAlerts();
@@ -1762,10 +1768,60 @@ async function submitCompletionRating(){
   updateAccountInfo();
  }catch(e){alert('تعذر حفظ التقييم: '+(e.code||'')+' '+e.message);if(btn)btn.disabled=false;}
 }
+function driverWalletAllowed(){return !!user?.uid&&profile?.role==='driver'&&profile.approved===true&&!isAdminUser;}
+function renderDriverWalletBalance(){
+ const allowed=driverWalletAllowed(),wallet=el('driverWalletBadge');
+ if(wallet)wallet.hidden=!allowed;
+ if(!allowed)return;
+ const minor=profile.walletBalanceMinor??0;
+ const amount=Number.isSafeInteger(minor)?(minor/100).toFixed(2)+' د.ل':'غير متاح';
+ if(wallet)wallet.querySelector('b').textContent=amount;
+ const balance=el('driverTopupBalance');if(balance)balance.textContent='الرصيد الحالي: '+amount;
+ const sync=el('driverTopupSync');if(sync){sync.hidden=!driverWalletSyncMessage;sync.textContent=driverWalletSyncMessage;}
+}
+function stopDriverWalletSync(){
+ driverWalletSyncGeneration++;const unsubscribe=driverWalletUnsubscribe;driverWalletUnsubscribe=null;driverWalletSyncUid=null;driverWalletSyncMessage='';
+ if(unsubscribe)unsubscribe();
+}
+function startDriverWalletSync(){
+ if(!driverWalletAllowed())return;
+ const uid=user.uid;
+ if(driverWalletUnsubscribe&&driverWalletSyncUid===uid)return;
+ stopDriverWalletSync();const generation=driverWalletSyncGeneration;
+ driverWalletSyncUid=uid;driverWalletSyncMessage='جارٍ مزامنة الرصيد مع الخادم...';renderDriverWalletBalance();
+ const current=()=>generation===driverWalletSyncGeneration&&user?.uid===uid&&driverWalletAllowed();
+ driverWalletUnsubscribe=db.collection('users').doc(uid).onSnapshot({includeMetadataChanges:true},snap=>{
+  if(!current())return;
+  if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites){driverWalletSyncMessage='بانتظار تأكيد الرصيد من الخادم.';renderDriverWalletBalance();return;}
+  const data=snap.data();
+  if(!snap.exists||data?.role!=='driver'||data.approved!==true){driverWalletSyncMessage='تعذر تأكيد أهلية المحفظة.';renderDriverWalletBalance();return;}
+  const balance=data.walletBalanceMinor??0;
+  if(!Number.isSafeInteger(balance)){driverWalletSyncMessage='تعذر التحقق من قيمة الرصيد.';renderDriverWalletBalance();return;}
+  profile.walletBalanceMinor=balance;driverWalletSyncMessage='';renderDriverWalletBalance();
+ },err=>{
+  if(!current())return;
+  driverWalletUnsubscribe=null;driverWalletSyncUid=null;driverWalletSyncMessage='تعذر مزامنة الرصيد. تحقق من الاتصال وأعد المحاولة.';renderDriverWalletBalance();
+  console.warn('Wallet sync:',err.code||'unavailable');
+ });
+}
+function stopDriverTopupHistory(){
+ driverTopupHistoryGeneration++;const unsubscribe=driverTopupHistoryUnsubscribe;driverTopupHistoryUnsubscribe=null;if(unsubscribe)unsubscribe();
+}
+function loadDriverTopupHistory(){
+ const dialog=el('driverTopupDialog');if(!driverWalletAllowed()||!dialog?.open||driverTopupHistoryUnsubscribe)return;
+ const uid=user.uid,box=el('driverTopupHistory'),generation=++driverTopupHistoryGeneration;
+ box.textContent='جارٍ التحميل...';
+ const current=()=>generation===driverTopupHistoryGeneration&&user?.uid===uid&&driverWalletAllowed()&&dialog.open;
+ driverTopupHistoryUnsubscribe=db.collection('walletTopups').where('driverId','==',uid).onSnapshot({includeMetadataChanges:true},snap=>{
+  if(!current())return;
+  if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)return;
+  const rows=snap.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+  box.replaceChildren();for(const x of rows.slice(0,10)){const p=document.createElement('p');p.textContent=(x.amountMinor/100)+' د.ل — '+({pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'}[x.status]||'غير معروف');box.append(p);}
+  if(!rows.length)box.textContent='لا توجد طلبات سابقة.';
+ },err=>{if(!current())return;driverTopupHistoryUnsubscribe=null;box.textContent='تعذر تحديث الطلبات. تحقق من الاتصال.';console.warn('Wallet history sync:',err.code||'unavailable');});
+}
 async function updateAccountInfo(){
- const wallet=el("driverWalletBadge");
- wallet.hidden=!(user&&profile?.role==="driver"&&profile.approved===true&&!isAdminUser);
- if(!wallet.hidden)wallet.querySelector("b").textContent=(Number(profile.walletBalanceMinor||0)/100).toFixed(2)+" د.ل";
+ renderDriverWalletBalance();
  if(!user||!db)return;
  try{const snap=await db.collection('users').doc(user.uid).collection('ratings').get();let total=0,count=0;snap.forEach(d=>{const n=Number(d.data().stars);if(n>=1&&n<=5){total+=n;count++;}});el('accountInfo').textContent='الحساب: '+(profile?.fullName||user.email||'')+(count?'  •  ⭐ '+(total/count).toFixed(1)+' ('+count+' تقييم)':'  •  لا توجد تقييمات بعد');}
  catch(e){el('accountInfo').textContent='الحساب: '+(profile?.fullName||user.email||'');console.warn('تعذر تحميل متوسط التقييم:',e);}
@@ -2556,7 +2612,7 @@ async function completeRide(rideId){
    tx.update(ref,{status:'completed'});
    return after;
   });
-  if(user?.uid===uid&&profile)profile.walletBalanceMinor=balance;
+  if(user?.uid===uid&&profile&&!driverWalletUnsubscribe){profile.walletBalanceMinor=balance;renderDriverWalletBalance();}
   try{await showCompletionExperience({...snap.data(),status:'completed'},rideId,'driver');}catch(uiError){console.error('Completion display:',uiError);showFerrariNotice('تم إنهاء الرحلة','تم حفظ الرحلة والعمولة بنجاح.');}
   stopDriverLocationSharing();
   if(passengerLiveMarker&&map){map.removeLayer(passengerLiveMarker);passengerLiveMarker=null;}
@@ -2668,11 +2724,10 @@ if("serviceWorker" in navigator){
 <dialog id="passengerNameDialog"><form id="passengerNameForm"><h2>أكمل بيانات حسابك</h2><p>أدخل اسمك الكامل لحفظه في حساب جايك.</p><label for="passengerFullName">الاسم الكامل</label><input id="passengerFullName" required minlength="2" maxlength="80" autocomplete="name"><p id="passengerNameStatus" role="status"></p><button type="submit">حفظ ومتابعة</button><button type="button" onclick="document.getElementById('passengerNameDialog').close()">لاحقاً</button></form></dialog><script>
 function requirePassengerName(){if(!user||profile?.role!=='customer'||isAdminUser)return true;if(typeof profile.fullName==='string'&&profile.fullName.trim().length>=2)return true;const d=el('passengerNameDialog');if(!d.open){el('passengerFullName').value=user.displayName||'';el('passengerNameStatus').textContent='';d.showModal();}return false;}
 el('passengerNameForm').addEventListener('submit',async e=>{e.preventDefault();const uid=user?.uid,name=el('passengerFullName').value.trim();if(!uid||profile?.role!=='customer'||name.length<2||name.length>80)return;const b=e.currentTarget.querySelector('button[type=submit]');b.disabled=true;try{await db.collection('users').doc(uid).update({fullName:name});if(user?.uid!==uid)return;profile.fullName=name;el('passengerNameDialog').close();await updateAccountInfo();}catch(err){el('passengerNameStatus').textContent='تعذر حفظ الاسم. حاول مجدداً.';}finally{b.disabled=false;}});
-</script><section id="ferrariChat" hidden><header style="display:flex;justify-content:space-between;align-items:center"><strong>دردشة الرحلة</strong><button class="ferrariChatButton" onclick="closeFerrariChat()">إغلاق</button></header><div id="ferrariChatMessages"></div><form style="display:flex;gap:8px" onsubmit="event.preventDefault();sendFerrariChat()"><input id="ferrariChatText" maxlength="1000" placeholder="اكتب رسالة"><button id="ferrariChatSend" class="ferrariChatButton" type="submit">إرسال</button></form></section><button id="chatNoticeButton" hidden onclick="openNoticeChat()" aria-label="دردشة الرحلة"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11a9 9 0 0 1-9 9H4l2-4a9 9 0 1 1 15-5Z"/><path d="M8 11h8M8 14h5"/></svg><span id="chatNoticeBadge" hidden></span></button><button id="chatNoticeToast" hidden onclick="openNoticeChat()"><strong>JAYEK | جايك</strong>رسالة جديدة في دردشة الرحلة — اضغط للقراءة</button><dialog id="driverTopupDialog" dir="rtl" style="width:min(92vw,420px);border:0;border-radius:24px;padding:20px;color:#25202a;background:white;box-shadow:0 12px 60px #0004"><form id="driverTopupForm"><h2>محفظتي</h2><a href="./voucher-demo.html" target="_blank" rel="noopener noreferrer" style="display:block;padding:12px;color:#c91662;font-weight:bold">كروت جايك — تجربة محلية فقط</a><button type="button" class="btn" onclick="el('driverTopupDialog').close();openJayekWithdrawal()">سحب الرصيد</button><p id="driverTopupBalance" style="background:#d82b79;color:white;padding:18px;border-radius:16px"></p><label>مبلغ الشحن</label><select id="driverTopupAmount" style="width:100%;padding:12px;margin:8px 0"><option value="3000">30 د.ل</option><option value="5000">50 د.ل</option><option value="10000">100 د.ل</option><option value="20000">200 د.ل</option></select><fieldset style="border:0;padding:8px 0;display:grid;gap:12px"><legend>طريقة الشحن</legend><label><input type="radio" name="topupMethod" value="bank" disabled> تحويل مصرفي — قريباً</label><label><input type="radio" name="topupMethod" value="electronic" disabled> دفع إلكتروني — قريباً</label><label><input type="radio" name="topupMethod" value="card" disabled> بطاقة شحن — قريباً</label><label style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #dbe5ee;border-radius:14px;background:#f7fbff;cursor:pointer">
+</script><section id="ferrariChat" hidden><header style="display:flex;justify-content:space-between;align-items:center"><strong>دردشة الرحلة</strong><button class="ferrariChatButton" onclick="closeFerrariChat()">إغلاق</button></header><div id="ferrariChatMessages"></div><form style="display:flex;gap:8px" onsubmit="event.preventDefault();sendFerrariChat()"><input id="ferrariChatText" maxlength="1000" placeholder="اكتب رسالة"><button id="ferrariChatSend" class="ferrariChatButton" type="submit">إرسال</button></form></section><button id="chatNoticeButton" hidden onclick="openNoticeChat()" aria-label="دردشة الرحلة"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11a9 9 0 0 1-9 9H4l2-4a9 9 0 1 1 15-5Z"/><path d="M8 11h8M8 14h5"/></svg><span id="chatNoticeBadge" hidden></span></button><button id="chatNoticeToast" hidden onclick="openNoticeChat()"><strong>JAYEK | جايك</strong>رسالة جديدة في دردشة الرحلة — اضغط للقراءة</button><dialog id="driverTopupDialog" dir="rtl" style="width:min(92vw,420px);border:0;border-radius:24px;padding:20px;color:#25202a;background:white;box-shadow:0 12px 60px #0004"><form id="driverTopupForm"><h2>محفظتي</h2><a href="./voucher-demo.html" target="_blank" rel="noopener noreferrer" style="display:block;padding:12px;color:#c91662;font-weight:bold">كروت جايك — تجربة محلية فقط</a><button type="button" class="btn" onclick="el('driverTopupDialog').close();openJayekWithdrawal()">سحب الرصيد</button><p id="driverTopupBalance" role="status" aria-live="polite" style="background:#d82b79;color:white;padding:18px;border-radius:16px"></p><p id="driverTopupSync" role="status" hidden style="color:#735d29;font-size:12px;margin:4px 0"></p><label>مبلغ الشحن</label><select id="driverTopupAmount" style="width:100%;padding:12px;margin:8px 0"><option value="3000">30 د.ل</option><option value="5000">50 د.ل</option><option value="10000">100 د.ل</option><option value="20000">200 د.ل</option></select><fieldset style="border:0;padding:8px 0;display:grid;gap:12px"><legend>طريقة الشحن</legend><label><input type="radio" name="topupMethod" value="bank" disabled> تحويل مصرفي — قريباً</label><label><input type="radio" name="topupMethod" value="electronic" disabled> دفع إلكتروني — قريباً</label><label><input type="radio" name="topupMethod" value="card" disabled> بطاقة شحن — قريباً</label><label style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #dbe5ee;border-radius:14px;background:#f7fbff;cursor:pointer">
 <input type="radio" name="topupMethod" value="onepay_demo" style="width:auto;flex:none;margin:0">
 <span aria-hidden="true" dir="ltr" style="display:inline-flex;align-items:center;gap:5px;flex:none;font-family:Arial,sans-serif;font-size:15px;font-weight:800;color:#183354;letter-spacing:-.55px"><span style="display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#183354;color:#60e6bf;font-size:25px;font-style:italic;line-height:1;box-shadow:inset 0 -3px 0 #102740">1</span><span>One<span style="color:#087e74">Pay</span></span></span>
 <span style="flex:1;font-weight:700;line-height:1.4">ون باي <small style="display:block;color:#52697c;font-size:11px;font-weight:600">تجريبي</small></span></label><label><input type="radio" name="topupMethod" value="admin" checked> طلب شحن إداري</label></fieldset><p id="driverTopupMethodNote">يضاف الرصيد بعد موافقة الإدارة فقط.</p><p id="driverTopupStatus" role="status"></p><button id="driverTopupSubmit" type="submit" style="width:100%;background:#d82b79;color:white;border:0;border-radius:12px;padding:14px">إرسال طلب الشحن</button><button id="onePayDemoFail" type="button" hidden style="width:100%;padding:12px;margin-top:8px">محاكاة فشل الدفع</button><button type="button" style="width:100%;padding:12px;margin-top:8px" onclick="el('driverTopupDialog').close()">إغلاق</button><h3>طلباتي الأخيرة</h3><div id="driverTopupHistory"></div></form></dialog><script>
-async function loadDriverTopupHistory(){const uid=user?.uid;if(!uid)return;const box=el('driverTopupHistory');box.textContent='جارٍ التحميل...';try{const snap=await db.collection('walletTopups').where('driverId','==',uid).get({source:'server'});if(user?.uid!==uid)return;box.replaceChildren();const rows=snap.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));for(const x of rows.slice(0,10)){const p=document.createElement('p');p.textContent=(x.amountMinor/100)+' د.ل — '+({pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'}[x.status]||'غير معروف');box.append(p)}if(!rows.length)box.textContent='لا توجد طلبات سابقة.';}catch(e){box.textContent='تعذر تحميل الطلبات.';}}
 function selectedDriverTopupMethod(){return el('driverTopupForm').querySelector('input[name="topupMethod"]:checked')?.value||'';}
 function refreshDriverTopupMethod(){
  const demo=selectedDriverTopupMethod()==='onepay_demo';
@@ -2691,7 +2746,8 @@ function runOnePayDemo(amount,success){
 el('driverTopupForm').querySelectorAll('input[name="topupMethod"]').forEach(input=>input.addEventListener('change',refreshDriverTopupMethod));
 el('driverTopupAmount').addEventListener('change',()=>{el('driverTopupStatus').textContent='';});
 el('onePayDemoFail').addEventListener('click',()=>runOnePayDemo(Number(el('driverTopupAmount').value),false));
-function openDriverTopup(){if(!user||profile?.role!=='driver'||profile.approved!==true||isAdminUser)return;el('driverTopupBalance').textContent='الرصيد الحالي: '+(Number(profile.walletBalanceMinor||0)/100).toFixed(2)+' د.ل';el('driverTopupForm').querySelector('input[value="admin"]').checked=true;refreshDriverTopupMethod();el('driverTopupDialog').showModal();loadDriverTopupHistory();}
+el('driverTopupDialog').addEventListener('close',event=>{if(!event.currentTarget.open)stopDriverTopupHistory();});
+function openDriverTopup(){if(!driverWalletAllowed())return;startDriverWalletSync();renderDriverWalletBalance();el('driverTopupForm').querySelector('input[value="admin"]').checked=true;refreshDriverTopupMethod();el('driverTopupDialog').showModal();loadDriverTopupHistory();}
 el('driverTopupForm').addEventListener('submit',async e=>{e.preventDefault();const uid=user?.uid,amount=Number(el('driverTopupAmount').value),status=el('driverTopupStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(!uid||profile?.role!=='driver'||profile.approved!==true||isAdminUser||![3000,5000,10000,20000].includes(amount)||btn.disabled)return;const method=selectedDriverTopupMethod();if(method==='onepay_demo'){runOnePayDemo(amount,true);return;}if(method!=='admin')return;btn.disabled=true;try{const existing=await db.collection('walletTopups').where('driverId','==',uid).get({source:'server'});if(existing.docs.some(d=>d.data().status==='pending')){status.textContent='لديك طلب قيد المراجعة بالفعل.';return;}if(user?.uid!==uid)return;await db.collection('walletTopups').add({driverId:uid,driverEmail:user.email||'',amountMinor:amount,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});status.textContent='تم إرسال الطلب إلى الإدارة.';await loadDriverTopupHistory();}catch(err){status.textContent='تعذر إرسال الطلب: '+(err.code||'حاول مجدداً');}finally{btn.disabled=false;}});
 </script><script src="./wallet-withdrawal.js?v=1"></script></body>
 </html>
