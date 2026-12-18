@@ -1170,7 +1170,17 @@ async function resetPassword(){
 
 /* تحديد الموقع الحالي */
 function locateMe(auto=false){
- if(auto||isAdminUser||profile?.role==='driver'||!map)return;
+ if(auto||isAdminUser||!map)return;
+ if(profile?.role==='driver'){
+  if(!navigator.geolocation){alert('تحديد الموقع غير متاح على هذا الجهاز.');return;}
+  const uid=user?.uid;
+  navigator.geolocation.getCurrentPosition(pos=>{
+   if(user?.uid!==uid||profile?.role!=='driver'||!map)return;
+   map.setView(L.latLng(pos.coords.latitude,pos.coords.longitude),16);
+   if(driverAccepting&&profile.approved===true){stopDriverPresence(false);startDriverPresence();}
+  },err=>alert('تعذر تحديد موقع السائق: '+err.message),{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  return;
+ }
  const generation=++pickupGpsGeneration;
  if(!navigator.geolocation){message('status','حدد موقعك يدوياً على الخريطة.');chooseOnMap('pickup');return;}
  message('status','جارٍ تحديد موقعك... يمكنك الاختيار يدوياً.');
