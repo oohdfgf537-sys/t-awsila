@@ -1174,11 +1174,17 @@ function locateMe(auto=false){
  if(profile?.role==='driver'){
   if(!navigator.geolocation){alert('تحديد الموقع غير متاح على هذا الجهاز.');return;}
   const uid=user?.uid;
-  navigator.geolocation.getCurrentPosition(pos=>{
+  const onPosition=pos=>{
    if(user?.uid!==uid||profile?.role!=='driver'||!map)return;
    map.setView(L.latLng(pos.coords.latitude,pos.coords.longitude),16);
    if(driverAccepting&&profile.approved===true){stopDriverPresence(false);startDriverPresence();}
-  },err=>alert('تعذر تحديد موقع السائق: '+err.message),{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  };
+  const onError=err=>{if(user?.uid===uid)alert('تعذر تحديد موقع السائق: '+err.message);};
+  navigator.geolocation.getCurrentPosition(onPosition,err=>{
+   if(user?.uid!==uid)return;
+   if(err.code===1){onError(err);return;}
+   navigator.geolocation.getCurrentPosition(onPosition,onError,{enableHighAccuracy:false,maximumAge:10000,timeout:45000});
+  },{enableHighAccuracy:true,maximumAge:0,timeout:45000});
   return;
  }
  const generation=++pickupGpsGeneration;
@@ -2322,7 +2328,13 @@ function startDriverPresence(){
  const poll=()=>{
   if(!active()||presencePolling)return;
   presencePolling=true;
-  navigator.geolocation.getCurrentPosition(p=>{if(active()){presencePolling=false;save(p)}},e=>{if(active()){presencePolling=false;fail(e)}},{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+  const ok=p=>{if(active()){presencePolling=false;if(p.coords.accuracy<=1000)save(p);else fail({message:'Location accuracy too low'});}};
+  const bad=e=>{if(active()){presencePolling=false;fail(e)}};
+  navigator.geolocation.getCurrentPosition(ok,e=>{
+   if(!active())return;
+   if(e.code===1){bad(e);return;}
+   navigator.geolocation.getCurrentPosition(ok,bad,{enableHighAccuracy:false,maximumAge:10000,timeout:45000});
+  },{enableHighAccuracy:true,maximumAge:10000,timeout:45000});
  };
  presenceTimer=setInterval(poll,30000);
  // Availability uses the existing 30-second poll only; active ride tracking is unchanged.
