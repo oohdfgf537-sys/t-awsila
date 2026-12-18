@@ -669,6 +669,20 @@ service cloud.firestore {
       }
       allow update: if validStaffSupportEdit();
       allow delete: if false;
+      match /messages/{messageId} {
+        function ticket() { return get(/databases/$(database)/documents/supportTickets/$(ticketId)).data; }
+        function owner() { return signedIn() && ticket().ownerId == request.auth.uid; }
+        function staff() { return isAdmin() || supervisorCan("support"); }
+        allow read: if owner() || staff();
+        allow create: if signedIn() && ticket().status in ["pending","processing"]
+          && request.resource.data.keys().hasAll(["text","senderRole","senderName","senderTitle","createdAt"])
+          && request.resource.data.keys().hasOnly(["text","senderRole","senderName","senderTitle","createdAt"])
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time
+          && ((staff() && request.resource.data.senderRole == "staff" && request.resource.data.senderName == staffName() && request.resource.data.senderTitle == staffTitle())
+          || (owner() && request.resource.data.senderRole == "owner" && request.resource.data.senderName == "صاحب الشكوى" && request.resource.data.senderTitle == ""));
+        allow update, delete: if false;
+      }
     }
 
   }
