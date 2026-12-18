@@ -619,4 +619,27 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }
   });
 
+  it("transitions a new support ticket to review atomically on the first authenticated staff reply", async()=>{
+    await seed({["admins/"+adminId]:{role:"admin"},["admins/"+staffId]:{role:"supervisor",permissions:["support"],displayName:"Verified Staff",displayTitle:"الدعم الفني"},"supportTickets/review":{ownerId:customerId,subject:"Test",message:"Help",status:"pending"}});
+    const owner=driverDb(customerId),staff=driverDb(staffId),admin=driverDb(adminId);
+    const ticket=doc(owner,"supportTickets/review");
+    await assertFails(updateDoc(ticket,{status:"processing"}));
+    await assertSucceeds(setDoc(doc(owner,"supportTickets/review/messages/owner-1"),{text:"More info",senderRole:"owner",senderName:"صاحب الشكوى",senderTitle:"",createdAt:serverTimestamp()}));
+    if((await getDoc(ticket)).data().status!=="pending")throw Error("Owner message changed review status");
+    const batch=writeBatch(staff);
+    batch.update(doc(staff,"supportTickets/review"),{status:"processing",reply:"First staff reply",updatedAt:serverTimestamp(),lastSupervisorActionId:"first-review",replyAuthorName:"Verified Staff",replyAuthorTitle:"الدعم الفني"});
+    batch.set(doc(staff,"supervisorActivity/first-review"),{actorUid:staffId,actorName:"Verified Staff",actorTitle:"الدعم الفني",action:"support_reply",ticketId:"review",status:"processing",createdAt:serverTimestamp()});
+    await assertSucceeds(batch.commit());
+    const reviewing=(await getDoc(ticket)).data();
+    if(reviewing.status!=="processing"||reviewing.reply!=="First staff reply")throw Error("First reply and review not saved");
+    await assertSucceeds(setDoc(doc(staff,"supportTickets/review/messages/staff-2"),{text:"Second reply",senderRole:"staff",senderName:"Verified Staff",senderTitle:"الدعم الفني",createdAt:serverTimestamp()}));
+    const closing=writeBatch(admin);
+    closing.update(doc(admin,"supportTickets/review"),{status:"resolved",closedAt:serverTimestamp(),closedByName:"إدارة جايك",closedByTitle:"الإدارة الرئيسية",lastSupervisorActionId:"close-review"});
+    closing.set(doc(admin,"supervisorActivity/close-review"),{actorUid:adminId,actorName:"إدارة جايك",actorTitle:"الإدارة الرئيسية",action:"support_close",ticketId:"review",status:"resolved",createdAt:serverTimestamp()});
+    await assertSucceeds(closing.commit());
+    const closed=(await getDoc(ticket)).data();
+    if(closed.status!=="resolved"||closed.reply!=="First staff reply")throw Error("Closure lost original reply");
+    await assertFails(setDoc(doc(owner,"supportTickets/review/messages/after-close"),{text:"More",senderRole:"owner",senderName:"صاحب الشكوى",senderTitle:"",createdAt:serverTimestamp()}));
+  });
+
 });

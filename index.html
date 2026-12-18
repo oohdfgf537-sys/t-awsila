@@ -765,7 +765,7 @@ let phoneAuthStateKnown=false;
 auth.onAuthStateChanged(async u=>{
  phoneAuthStateKnown=true;
  if(u){clearFerrariPhoneAttempt();closeLogin();}
- stopChatNotice();closeFerrariChat();closeSupportChat();
+ stopChatNotice();closeFerrariChat();closeSupportChat();stopSupportList();
  if(!u)stopDriverPresence(false);
  stopAdminAlerts();
  stopDriverWalletSync();stopDriverTopupHistory();const banDialog=el('driverBanDialog');if(banDialog?.open)banDialog.close();
@@ -1054,7 +1054,7 @@ function showLogin(mode='login'){
 }
 function closeLogin(){el('login').style.display='none'}
 function closePanels(){
- stopAdminMonitor();['login','myRides','driverPanel','driverSettings','driverApplication','supportPanel','adminPanel'].forEach(id=>{const node=el(id);if(node)node.style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
+ stopSupportList();stopAdminMonitor();['login','myRides','driverPanel','driverSettings','driverApplication','supportPanel','adminPanel'].forEach(id=>{const node=el(id);if(node)node.style.display='none'});if(!el('app').classList.contains('driver-mode'))el('driverAvailabilityToggle').style.display='none'}
 function setAuthMode(mode){
  authMode=mode;const isRegister=mode==='register';
  el('authTitle').textContent=isRegister?'إنشاء حساب جديد':'تسجيل الدخول';
@@ -1294,7 +1294,7 @@ function showAdminTask(key){
  document.querySelectorAll('[data-admin-task]').forEach(x=>x.hidden=x.dataset.adminTask!==key);
  if(key==='wallet')loadJayekWithdrawals();
  if(key==='revenue')loadAdminRevenue();
- if(key==='support')loadSupport(true);
+ if(key==='support')loadSupport(true);else stopSupportList();
  if(key==='ratings')loadAdminRatings();
  if(key==='supervisors'){el('identityActivityList').replaceChildren();el('supervisorActivityList').replaceChildren();loadSupervisors()}
  if(key==='monitor')startAdminMonitor();else stopAdminMonitor();
@@ -1309,9 +1309,30 @@ function staffIdentity(actor){
  if(actor?.role==='supervisor')return {name:actor.displayName||'غير مسمى',title:staffTitleFor(actor)};
  throw Error('لم يعد الحساب مخولاً');
 }
-function supportStatusLabel(x){return ({pending:'جديد',processing:'قيد المراجعة',resolved:'مكتمل'}[x.status]||'—')}
+function supportStatusLabel(x){return ({pending:x.reply?'قيد المراجعة':'جديد',processing:'قيد المراجعة',resolved:'مكتمل'}[x.status]||'—')}
+function supportMessageTimeline(ticket,rows){
+ const timeline=rows.map(m=>({...m}));
+ if(ticket.reply)timeline.push({text:ticket.reply,senderRole:'staff',senderName:ticket.replyAuthorName||'رد سابق',senderTitle:ticket.replyAuthorTitle||'',createdAt:ticket.updatedAt});
+ return timeline.sort((a,b)=>(a.createdAt?.toMillis?.()??0)-(b.createdAt?.toMillis?.()??0));
+}
+async function sendSupportChatMessage(ref,admin,uid,text,identity,active){
+ if(!active())throw Error('تغيرت جلسة الحساب');
+ const stamp=firebase.firestore.FieldValue.serverTimestamp(),msg=ref.collection('messages').doc();
+ if(!admin){await msg.set({text,senderRole:'owner',senderName:'صاحب الشكوى',senderTitle:'',createdAt:stamp});return;}
+ const event=db.collection('supervisorActivity').doc();
+ await db.runTransaction(async tx=>{
+  const snap=await tx.get(ref);
+  if(!active()||!snap.exists||!['pending','processing'].includes(snap.data().status))throw Error('المحادثة مغلقة');
+  const data=snap.data();
+  if(data.status==='pending'&&!data.reply){
+   // Use the existing audited reply transaction to store the first reply and status together.
+   tx.update(ref,{reply:text,status:'processing',updatedAt:stamp,lastSupervisorActionId:event.id,replyAuthorName:identity.name,replyAuthorTitle:identity.title});
+   tx.set(event,{actorUid:uid,actorName:identity.name,actorTitle:identity.title,action:'support_reply',ticketId:ref.id,status:'processing',createdAt:stamp});
+  }else tx.set(msg,{text,senderRole:'staff',senderName:identity.name,senderTitle:identity.title,createdAt:stamp});
+ });
+}
 function supportReplyLabel(x){
- if(!x.reply)return 'بانتظار الرد';
+ if(!x.reply)return x.status==='pending'?'بانتظار الرد':'';
  return (x.replyAuthorName&&x.replyAuthorTitle?x.replyAuthorName+' — '+x.replyAuthorTitle:'رد سابق — هوية المرسل غير مسجلة')+': '+x.reply;
 }
 async function saveStaffReply(ref,reply,status,uid){
@@ -1386,7 +1407,7 @@ async function loadIdentityActivity(){
  const x=d.data(),name=sources[i][0];
  if(name==='staffActivity')add(x.createdAt,x.action==='staff_manage'?(x.status==='revoked'?'إلغاء صلاحيات ':'تحديث هوية وصلاحيات ')+x.targetName+' — '+x.targetTitle+' — '+x.targetId:'اعتماد السائق '+x.targetId+' — '+(x.status?'مفعّل':'موقوف'),x.actorUid,x.actorName,x.actorTitle);
  if(name==='driverBanEvents')add(x.createdAt,(x.action==='unban'?'رفع حظر السائق ':'حظر السائق ')+x.driverId+' — '+banDurationLabel(x.days)+' — '+x.reason,x.actorUid,x.actorName,x.actorTitle);
- if(name==='supervisorActivity')add(x.createdAt,(x.action==='support_close'?'إغلاق محادثة ':'رد شكوى ')+x.ticketId+' — '+adminStatus(x.status),x.actorUid,x.actorName,x.actorTitle||'صفة غير مسجلة');
+ if(name==='supervisorActivity')add(x.createdAt,(x.action==='support_close'?'إغلاق محادثة ':'رد شكوى ')+x.ticketId+' — '+supportStatusLabel(x),x.actorUid,x.actorName,x.actorTitle||'صفة غير مسجلة');
  if(name==='walletTopups'&&['approved','rejected'].includes(x.status))main(x.reviewedAt,'مراجعة تعبئة '+d.id+' — '+adminStatus(x.status)+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.reviewedBy,x.reviewAuditVersion===1);
  if(name==='walletReversals')main(x.createdAt,'إلغاء تعبئة '+d.id+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.adminId,!!x.adminId);
  if(name==='walletWithdrawals'&&x.reviewedBy&&['reserved','rejected','paid'].includes(x.status)){main(x.reviewedAt,'مراجعة سحب '+d.id+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.reviewedBy,true);if(x.status==='paid')main(x.paidAt,'تأكيد صرف سحب '+d.id,x.reviewedBy,true);}
@@ -1403,21 +1424,23 @@ async function loadSupervisorActivity(uid,name){
  const manager=user.uid,box=el('supervisorActivityList');box.textContent='جارٍ تحميل سجل '+name;
  try{const snap=await db.collection('supervisorActivity').where('actorUid','==',uid).limit(100).get({source:'server'});if(user?.uid!==manager||!isAdminUser)return;box.replaceChildren();const title=document.createElement('h3');title.textContent='سجل نشاط '+name;box.append(title);
  if(snap.empty){const p=document.createElement('p');p.textContent='لا توجد نشاطات مسجلة بعد.';box.append(p);return;}
- for(const d of snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0))){const x=d.data(),row=document.createElement('p');row.textContent=x.actorName+' — '+(x.actorTitle||'صفة غير مسجلة')+' — '+(x.action==='support_close'?'إغلاق المحادثة ':'رد على الشكوى ')+x.ticketId+' — '+adminStatus(x.status)+' — '+(x.createdAt?.toDate?.().toLocaleString('ar-LY')||'');box.append(row);}
+ for(const d of snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0))){const x=d.data(),row=document.createElement('p');row.textContent=x.actorName+' — '+(x.actorTitle||'صفة غير مسجلة')+' — '+(x.action==='support_close'?'إغلاق المحادثة ':'رد على الشكوى ')+x.ticketId+' — '+supportStatusLabel(x)+' — '+(x.createdAt?.toDate?.().toLocaleString('ar-LY')||'');box.append(row);}
  }catch(e){box.textContent='تعذر تحميل السجل: '+e.message}
 }
 function showSupervisorPanel(){
- el('app').classList.remove('admin-mode');el('supervisorPanel').style.display='block';el('supervisorIdentity').textContent=(profile?.displayTitle||'مشرف جايك')+' — '+(profile?.displayName||'غير مسمى');
+ stopSupportList(); el('app').classList.remove('admin-mode');el('supervisorPanel').style.display='block';el('supervisorIdentity').textContent=(profile?.displayTitle||'مشرف جايك')+' — '+(profile?.displayName||'غير مسمى');
  const box=el('supervisorTasks');box.replaceChildren();el('supervisorRecords').replaceChildren();
  for(const [key,title] of [['applications','طلبات السائقين'],['wallet','تعبئة المحافظ'],['support','الدعم والشكاوى']])if(canSupervise(key)){const b=document.createElement('button');b.textContent=title;b.onclick=()=>loadSupervisorTask(key);box.append(b)}
 }
+let supervisorTaskGeneration=0;
 async function loadSupervisorTask(key){
  if(!user||profile?.role!=='supervisor'||!canSupervise(key))return;
- const uid=user.uid,box=el('supervisorRecords');box.textContent='جارٍ التحميل';
- try{const snap=await db.collection({applications:'driverApplications',wallet:'walletTopups',support:'supportTickets'}[key]).limit(100).get({source:'server'});if(user?.uid!==uid||!canSupervise(key))return;box.replaceChildren();if(snap.empty)box.textContent='لا توجد طلبات';
- for(const d of snap.docs){const x=d.data(),p=document.createElement('article');p.className='admin-record';const fields=key==='applications'?[x.name,x.email,x.vehicleType,adminStatus(x.status)]:key==='wallet'?[x.driverEmail||x.driverId,(Number(x.amountMinor||0)/100).toFixed(2)+' د.ل',adminStatus(x.status)]:[x.subject,x.message,x.rideId,supportStatusLabel(x),supportReplyLabel(x)];for(const v of fields){const line=document.createElement('p');line.textContent=v||'—';p.append(line)}
- if(key==='support'){const b=document.createElement('button');b.textContent='فتح المحادثة';b.onclick=()=>{if(user?.uid===uid&&canSupervise('support'))openSupportChat(d.ref,true,uid,()=>loadSupervisorTask(key))};p.append(b)}box.append(p)}
- }catch(e){box.textContent='تعذر التحميل: '+e.message}
+ const generation=++supervisorTaskGeneration,uid=user.uid,box=el('supervisorRecords');
+ if(key==='support'){subscribeSupportList('supervisor');return;}
+ stopSupportList();box.textContent='جارٍ التحميل';
+ try{const snap=await db.collection({applications:'driverApplications',wallet:'walletTopups'}[key]).limit(100).get({source:'server'});if(user?.uid!==uid||generation!==supervisorTaskGeneration||!canSupervise(key))return;box.replaceChildren();if(snap.empty)box.textContent='لا توجد طلبات';
+ for(const d of snap.docs){const x=d.data(),p=document.createElement('article');p.className='admin-record';const fields=key==='applications'?[x.name,x.email,x.vehicleType,adminStatus(x.status)]:[x.driverEmail||x.driverId,(Number(x.amountMinor||0)/100).toFixed(2)+' د.ل',adminStatus(x.status)];for(const v of fields){const line=document.createElement('p');line.textContent=v||'—';p.append(line)}box.append(p)}
+ }catch(e){if(user?.uid===uid&&generation===supervisorTaskGeneration)box.textContent='تعذر التحميل: '+e.message}
 }
 async function loadAdminRatings(){
  const box=el('adminRatingsList');if(!user||!isAdminUser||!box)return;
@@ -1542,23 +1565,37 @@ async function sendSupport(event){
  if(!subject||!message)return;
  btn.disabled=true;try{await db.collection('supportTickets').add({ownerId:uid,subject,message,rideId,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(!user||user.uid!==uid)return;form.reset();el('supportNotice').textContent='تم إرسال الشكوى';await loadSupport(false)}catch(e){el('supportNotice').textContent='تعذر الإرسال: '+e.message}finally{btn.disabled=false}
 }
-async function loadSupport(admin){
- if(!user||(admin&&!isAdminUser))return;
- const uid=user.uid,box=el(admin?'adminSupportList':'supportList');if(!box)return;
- box.textContent='جارٍ التحميل...';
- try{
- const q=admin?db.collection('supportTickets'):db.collection('supportTickets').where('ownerId','==',uid);
- const snap=await q.get();if(!user||user.uid!==uid||(admin&&!isAdminUser))return;
- box.replaceChildren();
- const rows=snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0));
- if(!rows.length)box.textContent='لا توجد شكاوى';
- for(const d of rows){const x=d.data(),card=document.createElement('article');card.className='admin-record';
- for(const value of [x.subject,x.message,'الرحلة: '+(x.rideId||'—'),'الحالة: '+supportStatusLabel(x),supportReplyLabel(x)]){const p=document.createElement('p');p.textContent=value;card.appendChild(p)}
- const open=document.createElement('button');open.className='btn';open.textContent='فتح المحادثة';
- open.onclick=()=>openSupportChat(d.ref,admin,uid,()=>loadSupport(admin));card.appendChild(open);
- box.appendChild(card)}
- }catch(e){box.textContent='تعذر تحميل الشكاوى: '+e.message}
+let supportListSubscription=null;
+function stopSupportList(){
+ const current=supportListSubscription;supportListSubscription=null;
+ if(current){current.off?.();current.box.replaceChildren();}
 }
+function subscribeSupportList(mode){
+ const uid=user?.uid,staff=mode!=='owner';
+ const allowed=()=>Boolean(uid&&user?.uid===uid&&(mode==='admin'?isAdminUser:mode==='supervisor'?profile?.role==='supervisor'&&canSupervise('support'):!isAdminUser));
+ if(!allowed())return;
+ const box=el(mode==='admin'?'adminSupportList':mode==='supervisor'?'supervisorRecords':'supportList');if(!box)return;
+ if(supportListSubscription?.uid===uid&&supportListSubscription?.mode===mode)return;
+ stopSupportList();
+ const subscription={uid,mode,box,off:null};supportListSubscription=subscription;
+ const active=()=>supportListSubscription===subscription&&allowed();
+ box.textContent='جارٍ التحميل...';
+ const q=mode==='owner'?db.collection('supportTickets').where('ownerId','==',uid):mode==='supervisor'?db.collection('supportTickets').limit(100):db.collection('supportTickets');
+ const fail=e=>{if(supportListSubscription!==subscription)return;stopSupportList();if(allowed())box.textContent='تعذر تحميل الشكاوى: '+e.message;};
+ subscription.off=q.onSnapshot({includeMetadataChanges:true},snap=>{
+  if(!active()){if(supportListSubscription===subscription)stopSupportList();return;}
+  if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+  box.replaceChildren();
+  const rows=[...snap.docs].sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0));
+  if(!rows.length)box.textContent='لا توجد شكاوى';
+  for(const d of rows){const x=d.data(),card=document.createElement('article');card.className='admin-record';
+   for(const value of [x.subject,x.message,'الرحلة: '+(x.rideId||'—'),'الحالة: '+supportStatusLabel(x),supportReplyLabel(x)].filter(Boolean)){const p=document.createElement('p');p.textContent=value;card.appendChild(p)}
+   const open=document.createElement('button');open.className='btn';open.textContent='فتح المحادثة';
+   open.onclick=()=>{if(active())openSupportChat(d.ref,staff,uid,()=>subscribeSupportList(mode))};card.appendChild(open);box.appendChild(card);
+  }
+ },fail);
+}
+async function loadSupport(admin){subscribeSupportList(admin?'admin':'owner');}
 let supportChatCleanup=null;
 function closeSupportChat(){if(supportChatCleanup)supportChatCleanup();}
 function openSupportChat(ref,admin,uid,onBack){
@@ -1575,9 +1612,9 @@ function openSupportChat(ref,admin,uid,onBack){
  back.onclick=()=>{const refresh=active();cleanup();if(refresh&&onBack)onBack()};
  const canWrite=()=>active()&&!failed&&readyTicket&&readyMessages&&!busy&&['pending','processing'].includes(ticket?.status);
  const controls=()=>{const open=['pending','processing'].includes(ticket?.status);form.style.display=(!failed&&readyTicket&&readyMessages&&open)?'flex':'none';send.disabled=input.disabled=!canWrite();close.disabled=!canWrite();close.hidden=!open;};
- const render=()=>{if(!active()){cleanup();return}controls();if(!ticket||!readyTicket||!readyMessages||failed)return;history.replaceChildren();title.textContent='دعم جايك — '+ticket.subject+' · '+supportStatusLabel(ticket);
+ const render=()=>{if(!active()){cleanup();return}controls();if(!ticket||!readyTicket||!readyMessages||failed)return;history.replaceChildren();title.textContent='دعم جايك — '+ticket.subject+' · '+supportStatusLabel(ticket.status==='pending'&&rows.some(m=>m.senderRole==='staff')?{...ticket,status:'processing'}:ticket);
  const bubble=(name,text,mine,stamp)=>{const p=document.createElement('div'),label=document.createElement('small'),body=document.createElement('div');p.style.cssText='max-width:85%;padding:12px;border-radius:22px;box-shadow:0 2px 8px #80334d12;white-space:pre-wrap;overflow-wrap:anywhere;align-self:'+(mine?'flex-start':'flex-end')+';background:'+(mine?'#b93870':'#ffffff')+';color:'+(mine?'white':'#222');label.textContent=name+(stamp?.toDate?' · '+stamp.toDate().toLocaleString('ar-LY'):'');body.textContent=text;p.append(label,body);history.append(p)};
- bubble('صاحب الشكوى',ticket.message,!admin,ticket.createdAt);if(ticket.reply)bubble([ticket.replyAuthorName||'رد سابق',ticket.replyAuthorTitle].filter(Boolean).join(' — '),ticket.reply,admin,ticket.updatedAt);rows.forEach(m=>bubble(m.senderName+(m.senderTitle?' — '+m.senderTitle:''),m.text,(m.senderRole==='staff')===admin,m.createdAt));
+ bubble('صاحب الشكوى',ticket.message,!admin,ticket.createdAt);supportMessageTimeline(ticket,rows).forEach(m=>bubble(m.senderName+(m.senderTitle?' — '+m.senderTitle:''),m.text,(m.senderRole==='staff')===admin,m.createdAt));
  if(ticket.status==='resolved'){
   const end=document.createElement('div'),symbol=document.createElement('div'),heading=document.createElement('strong'),desc=document.createElement('div'),by=document.createElement('small');
   end.style.cssText='align-self:center;margin:auto 0;padding:24px 20px;max-width:92%;width:340px;box-sizing:border-box;background:#fce8f1;border:1px solid #f0c8db;border-radius:24px;text-align:center;color:#8e365a;display:flex;flex-direction:column;align-items:center;gap:10px';
@@ -1591,8 +1628,7 @@ function openSupportChat(ref,admin,uid,onBack){
  unsub.push(ref.onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyTicket=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyTicket){controls();return}if(!s.exists){listenerError(Error('غير متاح'));return}ticket=s.data();render()},listenerError));
  unsub.push(ref.collection('messages').orderBy('createdAt','asc').onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyMessages=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyMessages){controls();return}rows=s.docs.map(d=>d.data());render()},listenerError));
  timer=setInterval(()=>{if(!active())cleanup()},1000);
- form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!canWrite()||!text)return;busy=true;controls();try{let identity={name:'صاحب الشكوى',title:''};if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(!active()||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor)}if(!active()||!['pending','processing'].includes(ticket?.status))return;const stamp=firebase.firestore.FieldValue.serverTimestamp(),msg=ref.collection('messages').doc();
- if(admin){const event=db.collection('supervisorActivity').doc();await db.runTransaction(async tx=>{const snap=await tx.get(ref);if(!active()||!snap.exists||!['pending','processing'].includes(snap.data().status))throw Error('المحادثة مغلقة');const data=snap.data();if(data.status==='pending'&&!data.reply){tx.update(ref,{reply:text,status:'processing',updatedAt:stamp,lastSupervisorActionId:event.id,replyAuthorName:identity.name,replyAuthorTitle:identity.title});tx.set(event,{actorUid:uid,actorName:identity.name,actorTitle:identity.title,action:'support_reply',ticketId:ref.id,status:'processing',createdAt:stamp});}else{tx.set(msg,{text,senderRole:'staff',senderName:identity.name,senderTitle:identity.title,createdAt:stamp});}})}else await msg.set({text,senderRole:'owner',senderName:identity.name,senderTitle:identity.title,createdAt:stamp});input.value=''}catch(e){if(active())notice.textContent='تعذر إرسال الرسالة: '+e.message}finally{busy=false;controls()}};
+ form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!canWrite()||!text)return;busy=true;controls();try{let identity={name:'صاحب الشكوى',title:''};if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(!active()||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor)}if(!active()||!['pending','processing'].includes(ticket?.status))return;await sendSupportChatMessage(ref,admin,uid,text,identity,active);input.value=''}catch(e){if(active())notice.textContent='تعذر إرسال الرسالة: '+e.message}finally{busy=false;controls()}};
  close.onclick=async()=>{if(!admin||!canWrite()||!confirm('إنهاء المحادثة نهائياً؟ لن يمكن إرسال رسائل جديدة.'))return;busy=true;controls();try{await closeSupportTicket(ref,uid)}catch(e){if(active())notice.textContent='تعذر إغلاق المحادثة: '+e.message}finally{busy=false;controls()}};
 }
 function adminBack(){showAdminTask(null);}
@@ -2894,7 +2930,7 @@ function toggleMenu(force){
  backdrop.classList.toggle('open',shouldOpen);
 }
 async function logout(){
- closeSupportChat();
+ stopSupportList();closeSupportChat();
  pickupGpsGeneration++;closeManualPicker();
  el('supervisorPanel').style.display='none';el('supervisorRecords').replaceChildren();supervisorPermissions=[];el('identityActivityList').replaceChildren();el('supervisorActivityList').replaceChildren();el('supervisorList').replaceChildren();
  stopAdminAlerts();
