@@ -1540,30 +1540,29 @@ async function loadSupport(admin){
  if(!rows.length)box.textContent='لا توجد شكاوى';
  for(const d of rows){const x=d.data(),card=document.createElement('article');card.className='admin-record';
  for(const value of [x.subject,x.message,'الرحلة: '+(x.rideId||'—'),'الحالة: '+({pending:'جديدة',processing:'قيد المعالجة',resolved:'تم الحل'}[x.status]||'—'),supportReplyLabel(x)]){const p=document.createElement('p');p.textContent=value;card.appendChild(p)}
- if(admin){const reply=document.createElement('textarea');reply.maxLength=2000;reply.value=x.reply||'';reply.placeholder='رد الإدارة';const status=document.createElement('select');for(const [v,t] of [['pending','جديدة'],['processing','قيد المعالجة'],['resolved','تم الحل']]){const o=document.createElement('option');o.value=v;o.textContent=t;status.appendChild(o)}status.value=x.status;const btn=document.createElement('button');btn.className='btn';btn.textContent='حفظ الرد';btn.onclick=async()=>{if(!user||user.uid!==uid||!isAdminUser)return;btn.disabled=true;try{await saveStaffReply(d.ref,reply.value,status.value,uid);await loadSupport(true)}catch(e){alert(e.message)}finally{btn.disabled=false}};card.append(reply,status,btn)}
- const thread=document.createElement('div');card.appendChild(thread);
- const messages=d.ref.collection('messages');
- try{
-  const history=await messages.orderBy('createdAt','asc').get();
-  if(user?.uid!==uid)return;
-  history.forEach(m=>{const v=m.data(),p=document.createElement('p');p.textContent=v.senderName+(v.senderTitle?' — '+v.senderTitle:'')+': '+v.text;thread.appendChild(p)});
- }catch(e){thread.textContent='تعذر تحميل المحادثة: '+e.message;}
- if(x.status!=='resolved'){
-  const input=document.createElement('textarea');input.maxLength=2000;input.placeholder='اكتب رسالة في المحادثة';
-  const send=document.createElement('button');send.className='btn';send.textContent='إرسال رسالة';
-  send.onclick=async()=>{const text=input.value.trim();if(!text||user?.uid!==uid)return;send.disabled=true;
-   try{
-    let identity={name:'صاحب الشكوى',title:''};
-    if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(user?.uid!==uid||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor);}
-    if(user?.uid!==uid)return;
-    await messages.add({text,senderRole:admin?'staff':'owner',senderName:identity.name,senderTitle:identity.title,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-    if(user?.uid===uid)await loadSupport(admin);
-   }catch(e){alert('تعذر إرسال الرسالة: '+e.message)}finally{send.disabled=false}
-  };card.append(input,send);
- }
- const refresh=document.createElement('button');refresh.className='btn';refresh.textContent='تحديث المحادثة';refresh.onclick=()=>loadSupport(admin);card.appendChild(refresh);
+ const open=document.createElement('button');open.className='btn';open.textContent='فتح المحادثة';
+ open.onclick=()=>openSupportChat(d.ref,admin,uid);card.appendChild(open);
  box.appendChild(card)}
  }catch(e){box.textContent='تعذر تحميل الشكاوى: '+e.message}
+}
+function openSupportChat(ref,admin,uid){
+ const overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff;color:#222;display:flex;flex-direction:column;padding:16px;direction:rtl';
+ const header=document.createElement('div'),back=document.createElement('button'),title=document.createElement('strong'),history=document.createElement('div'),form=document.createElement('form'),input=document.createElement('textarea'),send=document.createElement('button'),close=document.createElement('button'),notice=document.createElement('p');
+ back.textContent='رجوع';title.textContent='دعم جايك';close.textContent='إنهاء المحادثة';send.textContent='إرسال';input.placeholder='اكتب رسالتك...';input.maxLength=2000;
+ header.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';history.style.cssText='flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px 0';form.style.cssText='display:flex;gap:8px';input.style.cssText='flex:1;min-width:0;border:1px solid #ccc;border-radius:18px;padding:12px';header.append(back,title);if(admin)header.append(close);form.append(input,send);overlay.append(header,history,notice,form);document.body.append(overlay);
+ let ticket=null,rows=[],stopped=false,unsub=[],timer;
+ const cleanup=()=>{if(stopped)return;stopped=true;unsub.forEach(f=>f());clearInterval(timer);overlay.remove()};
+ back.onclick=cleanup;
+ const active=()=>!stopped&&user?.uid===uid;
+ const render=()=>{if(!active()){cleanup();return}if(!ticket)return;history.replaceChildren();title.textContent='دعم جايك — '+ticket.subject;
+ const bubble=(name,text,mine,stamp)=>{const p=document.createElement('div'),label=document.createElement('small'),body=document.createElement('div');p.style.cssText='max-width:85%;padding:12px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere;align-self:'+(mine?'flex-start':'flex-end')+';background:'+(mine?'#1768df':'#eef0f3')+';color:'+(mine?'white':'#222');label.textContent=name+(stamp?.toDate?' · '+stamp.toDate().toLocaleString('ar-LY'):'');body.textContent=text;p.append(label,body);history.append(p)};
+ bubble('صاحب الشكوى',ticket.message,!admin,ticket.createdAt);if(ticket.reply)bubble(ticket.replyAuthorName||'رد سابق',ticket.reply,admin,ticket.updatedAt);rows.forEach(m=>bubble(m.senderName+(m.senderTitle?' — '+m.senderTitle:''),m.text,(m.senderRole==='staff')===admin,m.createdAt));const closed=ticket.status==='resolved';form.style.display=closed?'none':'flex';close.disabled=closed;notice.textContent=closed?'تم إنهاء المحادثة — لا يمكن إرسال رسائل إضافية.':'';history.scrollTop=history.scrollHeight;};
+ const error=e=>{if(active())notice.textContent='تعذر تحديث المحادثة: '+e.message};
+ unsub.push(ref.onSnapshot(s=>{if(!s.exists){cleanup();return}ticket=s.data();render()},error));
+ unsub.push(ref.collection('messages').orderBy('createdAt','asc').onSnapshot(s=>{rows=s.docs.map(d=>d.data());render()},error));
+ timer=setInterval(()=>{if(!active())cleanup()},1000);
+ form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!active()||!ticket||ticket.status==='resolved'||!text)return;send.disabled=true;try{let identity={name:'صاحب الشكوى',title:''};if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(!active()||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor)}if(!active())return;await ref.collection('messages').add({text,senderRole:admin?'staff':'owner',senderName:identity.name,senderTitle:identity.title,createdAt:firebase.firestore.FieldValue.serverTimestamp()});input.value=''}catch(e){error(e)}finally{send.disabled=false}};
+ close.onclick=async()=>{if(!admin||!active()||!ticket||ticket.status==='resolved'||!confirm('إنهاء المحادثة؟'))return;close.disabled=true;try{await saveStaffReply(ref,ticket.reply||'','resolved',uid)}catch(e){error(e);close.disabled=false}};
 }
 function adminBack(){showAdminTask(null);}
 async function loadAdminDashboard(){
