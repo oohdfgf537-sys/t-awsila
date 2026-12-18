@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v23-chat-close-driver-ban";
+const CACHE_NAME = "jayek-app-v24-support-status";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
