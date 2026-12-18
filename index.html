@@ -305,7 +305,7 @@ input,select{font-family:inherit}
 #ferrariDriverDash h3{margin:0 0 4px;color:#b80b56;font-size:19px}#ferrariDriverDash small{color:#725364}#ferrariDriverDash .fdrow{display:flex;gap:8px;margin-top:12px}#ferrariDriverDash button{pointer-events:auto;flex:1;background:white;border-radius:13px;padding:10px 4px;color:#b80b56;font-weight:bold;font-size:12px;box-shadow:0 2px 8px #ed167515}
 #app.driver-mode .top{flex-wrap:nowrap;background:#fff5faeF;border-radius:24px;padding:6px;box-shadow:0 4px 18px #ed167522}#app.driver-mode .brand{box-shadow:none;background:transparent;font-style:italic}
 #app.driver-mode #driverAvailabilityToggle{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:16px;right:16px;width:auto;min-height:60px;border-radius:32px;font-size:19px;background:#fff;color:#8a4868;box-shadow:0 6px 24px #ed167544;border:2px solid #ed1675}
-#app.driver-mode #driverAvailabilityToggle.is-active{background:linear-gradient(110deg,#c91662,#ed1675);color:white;border-color:#ed1675}
+#driverBanInfo{display:none}#app.driver-mode #driverBanInfo:not([hidden]){display:block;position:fixed;z-index:1000;bottom:calc(95px + env(safe-area-inset-bottom));left:16px;right:16px;padding:12px 16px;background:#fff1f5;border:1px solid #d9a2b7;border-radius:16px;color:#8e365a;text-align:center;font-size:14px;box-shadow:0 4px 15px #55243b22;overflow-wrap:anywhere;max-height:130px;overflow:auto}#app.driver-trip-active #driverBanInfo,#app.driver-mode:has(#driverRideMapCard.visible) #driverBanInfo{display:none!important}#app.driver-mode #driverAvailabilityToggle:disabled{opacity:1;background:#fff1f5;color:#9a345d;border-color:#d9a2b7}#app.driver-mode #driverAvailabilityToggle.is-active{background:linear-gradient(110deg,#c91662,#ed1675);color:white;border-color:#ed1675}
 #app.driver-mode .locate-btn{top:auto;bottom:calc(108px + env(safe-area-inset-bottom))}
 #app.driver-account #menu{background:linear-gradient(160deg,#fff,#fff0f7);padding:20px 14px}#app.driver-account #menu h2{color:#ed1675}#app.driver-account #menu .menuitem{background:#fff;border-radius:15px;margin:6px 0;box-shadow:0 2px 8px #ed167514}
 #app.driver-mode #driverRideAlert{border-radius:26px;box-shadow:0 12px 45px #a80a5260}#app.driver-mode #driverRideAlert h3{background:linear-gradient(120deg,#c91662,#ed1675);color:white;text-align:center;font-size:22px;padding:20px}
@@ -420,7 +420,7 @@ input,select{font-family:inherit}
   <button class="circle" onclick="toggleMenu()">☰</button>
   <div class="brand">جايك · JAYEK</div>
   <button type="button" class="wallet" id="driverWalletBadge" hidden onclick="openDriverTopup()">رصيدي: <b>0 د.ل</b> • المحفظة</button>
-  <button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false" aria-label="تغيير حالة استقبال الرحلات"><span class="availability-light"></span><span id="driverAvailabilityText">غير نشط</span></button>
+  <div id="driverBanInfo" role="status" hidden></div><button type="button" id="driverAvailabilityToggle" onclick="toggleDriverAvailability()" aria-pressed="false" aria-label="تغيير حالة استقبال الرحلات"><span class="availability-light"></span><span id="driverAvailabilityText">غير نشط</span></button>
  </div>
  <section id="ferrariDriverDash"><h3>أهلاً بك يا سائق جايك</h3><small>سائق معتمد • JAYEK</small><div class="fdrow"><button onclick="showMyRides()">رحلاتي</button><button onclick="showDriverSettings()">ملفي الشخصي</button><button onclick="showSupport()">الدعم</button></div></section>
  <button class="locate-btn" onclick="locateMe()">◎</button>
@@ -765,10 +765,10 @@ let phoneAuthStateKnown=false;
 auth.onAuthStateChanged(async u=>{
  phoneAuthStateKnown=true;
  if(u){clearFerrariPhoneAttempt();closeLogin();}
- stopChatNotice();closeFerrariChat();
+ stopChatNotice();closeFerrariChat();closeSupportChat();
  if(!u)stopDriverPresence(false);
  stopAdminAlerts();
- stopDriverWalletSync();stopDriverTopupHistory();
+ stopDriverWalletSync();stopDriverTopupHistory();const banDialog=el('driverBanDialog');if(banDialog?.open)banDialog.close();
  const walletDialog=el('driverTopupDialog');if(walletDialog?.open)walletDialog.close();
  user=u;supervisorPermissions=[];
  el("driverWalletBadge").hidden=true;
@@ -1271,7 +1271,7 @@ function adminDate(value){
  return '—';
 }
 function adminStatus(value){
- const labels={pending:'قيد الانتظار',accepted:'مقبولة',completed:'مكتملة',cancelled:'ملغاة',approved:'تمت الموافقة',rejected:'مرفوض',driver:'سائق',customer:'راكب',admin:'مدير'};
+ const labels={pending:'قيد الانتظار',processing:'قيد المعالجة',resolved:'مغلقة',accepted:'مقبولة',completed:'مكتملة',cancelled:'ملغاة',approved:'تمت الموافقة',rejected:'مرفوض',driver:'سائق',customer:'راكب',admin:'مدير'};
  return labels[value]||value||'غير محدد';
 }
 async function showAdminPanel(){
@@ -1322,6 +1322,18 @@ async function saveStaffReply(ref,reply,status,uid){
  batch.set(event,{actorUid:uid,actorName:identity.name,actorTitle:identity.title,action:'support_reply',ticketId:ref.id,status,createdAt:stamp});
  await batch.commit();
 }
+async function closeSupportTicket(ref,uid){
+ if(user?.uid!==uid)throw Error('تغيرت جلسة الحساب');
+ const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();
+ if(user?.uid!==uid||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('تغيرت صلاحيات الحساب');
+ const identity=staffIdentity(actor),event=db.collection('supervisorActivity').doc(),stamp=firebase.firestore.FieldValue.serverTimestamp();
+ await db.runTransaction(async tx=>{
+  const snap=await tx.get(ref);
+  if(user?.uid!==uid||!snap.exists||!['pending','processing'].includes(snap.data().status))throw Error('تم إغلاق المحادثة بالفعل أو تغيرت الجلسة');
+  tx.update(ref,{status:'resolved',closedAt:stamp,closedByName:identity.name,closedByTitle:identity.title,lastSupervisorActionId:event.id});
+  tx.set(event,{actorUid:uid,actorName:identity.name,actorTitle:identity.title,action:'support_close',ticketId:ref.id,status:'resolved',createdAt:stamp});
+ });
+}
 function writeManagementEvent(writer,action,targetId,status,targetName='',targetTitle='',permissions=[]){
  if(!user||!isAdminUser)throw Error('غير مصرح');
  const event=db.collection('staffActivity').doc();
@@ -1364,7 +1376,7 @@ async function loadIdentityActivity(){
  if(!user||!isAdminUser)return;
  const manager=user.uid,box=el('identityActivityList');box.textContent='جارٍ تحميل النشاط...';
  try{
- const sources=[['staffActivity','createdAt'],['supervisorActivity','createdAt'],['walletTopups','reviewedAt'],['walletReversals','createdAt'],['walletWithdrawals','reviewedAt'],['driverApplications','reviewedAt']];
+ const sources=[['staffActivity','createdAt'],['driverBanEvents','createdAt'],['supervisorActivity','createdAt'],['walletTopups','reviewedAt'],['walletReversals','createdAt'],['walletWithdrawals','reviewedAt'],['driverApplications','reviewedAt']];
  const results=await Promise.all(sources.map(([name,field])=>db.collection(name).orderBy(field,'desc').limit(100).get({source:'server'})));
  if(user?.uid!==manager||!isAdminUser)return;
  const items=[],add=(time,label,uid,name,title)=>items.push({time,label,uid,name,title});
@@ -1372,7 +1384,8 @@ async function loadIdentityActivity(){
  for(let i=0;i<results.length;i++)for(const d of results[i].docs){
  const x=d.data(),name=sources[i][0];
  if(name==='staffActivity')add(x.createdAt,x.action==='staff_manage'?(x.status==='revoked'?'إلغاء صلاحيات ':'تحديث هوية وصلاحيات ')+x.targetName+' — '+x.targetTitle+' — '+x.targetId:'اعتماد السائق '+x.targetId+' — '+(x.status?'مفعّل':'موقوف'),x.actorUid,x.actorName,x.actorTitle);
- if(name==='supervisorActivity')add(x.createdAt,'رد شكوى '+x.ticketId+' — '+adminStatus(x.status),x.actorUid,x.actorName,x.actorTitle||'صفة غير مسجلة');
+ if(name==='driverBanEvents')add(x.createdAt,(x.action==='unban'?'رفع حظر السائق ':'حظر السائق ')+x.driverId+' — '+banDurationLabel(x.days)+' — '+x.reason,x.actorUid,x.actorName,x.actorTitle);
+ if(name==='supervisorActivity')add(x.createdAt,(x.action==='support_close'?'إغلاق محادثة ':'رد شكوى ')+x.ticketId+' — '+adminStatus(x.status),x.actorUid,x.actorName,x.actorTitle||'صفة غير مسجلة');
  if(name==='walletTopups'&&['approved','rejected'].includes(x.status))main(x.reviewedAt,'مراجعة تعبئة '+d.id+' — '+adminStatus(x.status)+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.reviewedBy,x.reviewAuditVersion===1);
  if(name==='walletReversals')main(x.createdAt,'إلغاء تعبئة '+d.id+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.adminId,!!x.adminId);
  if(name==='walletWithdrawals'&&x.reviewedBy&&['reserved','rejected','paid'].includes(x.status)){main(x.reviewedAt,'مراجعة سحب '+d.id+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.reviewedBy,true);if(x.status==='paid')main(x.paidAt,'تأكيد صرف سحب '+d.id,x.reviewedBy,true);}
@@ -1389,7 +1402,7 @@ async function loadSupervisorActivity(uid,name){
  const manager=user.uid,box=el('supervisorActivityList');box.textContent='جارٍ تحميل سجل '+name;
  try{const snap=await db.collection('supervisorActivity').where('actorUid','==',uid).limit(100).get({source:'server'});if(user?.uid!==manager||!isAdminUser)return;box.replaceChildren();const title=document.createElement('h3');title.textContent='سجل نشاط '+name;box.append(title);
  if(snap.empty){const p=document.createElement('p');p.textContent='لا توجد نشاطات مسجلة بعد.';box.append(p);return;}
- for(const d of snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0))){const x=d.data(),row=document.createElement('p');row.textContent=x.actorName+' — '+(x.actorTitle||'صفة غير مسجلة')+' — رد على الشكوى '+x.ticketId+' — '+adminStatus(x.status)+' — '+(x.createdAt?.toDate?.().toLocaleString('ar-LY')||'');box.append(row);}
+ for(const d of snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0))){const x=d.data(),row=document.createElement('p');row.textContent=x.actorName+' — '+(x.actorTitle||'صفة غير مسجلة')+' — '+(x.action==='support_close'?'إغلاق المحادثة ':'رد على الشكوى ')+x.ticketId+' — '+adminStatus(x.status)+' — '+(x.createdAt?.toDate?.().toLocaleString('ar-LY')||'');box.append(row);}
  }catch(e){box.textContent='تعذر تحميل السجل: '+e.message}
 }
 function showSupervisorPanel(){
@@ -1402,7 +1415,7 @@ async function loadSupervisorTask(key){
  const uid=user.uid,box=el('supervisorRecords');box.textContent='جارٍ التحميل';
  try{const snap=await db.collection({applications:'driverApplications',wallet:'walletTopups',support:'supportTickets'}[key]).limit(100).get({source:'server'});if(user?.uid!==uid||!canSupervise(key))return;box.replaceChildren();if(snap.empty)box.textContent='لا توجد طلبات';
  for(const d of snap.docs){const x=d.data(),p=document.createElement('article');p.className='admin-record';const fields=key==='applications'?[x.name,x.email,x.vehicleType,adminStatus(x.status)]:key==='wallet'?[x.driverEmail||x.driverId,(Number(x.amountMinor||0)/100).toFixed(2)+' د.ل',adminStatus(x.status)]:[x.subject,x.message,x.rideId,x.status,supportReplyLabel(x)];for(const v of fields){const line=document.createElement('p');line.textContent=v||'—';p.append(line)}
- if(key==='support'){const reply=document.createElement('textarea');reply.maxLength=2000;reply.value=x.reply||'';const status=document.createElement('select');for(const [v,t] of [['pending','جديدة'],['processing','قيد المعالجة'],['resolved','تم الحل']]){const o=document.createElement('option');o.value=v;o.textContent=t;status.append(o)}status.value=x.status;const b=document.createElement('button');b.textContent='حفظ الرد';b.onclick=async()=>{if(user?.uid!==uid||!canSupervise('support'))return;try{b.disabled=true;await saveStaffReply(d.ref,reply.value,status.value,uid);await loadSupervisorTask(key)}catch(e){alert(e.message)}finally{b.disabled=false}};p.append(reply,status,b)}box.append(p)}
+ if(key==='support'){const b=document.createElement('button');b.textContent='فتح المحادثة';b.onclick=()=>{if(user?.uid===uid&&canSupervise('support'))openSupportChat(d.ref,true,uid,()=>loadSupervisorTask(key))};p.append(b)}box.append(p)}
  }catch(e){box.textContent='تعذر التحميل: '+e.message}
 }
 async function loadAdminRatings(){
@@ -1507,7 +1520,7 @@ function startAdminMonitor(){
  if(!user||user.uid!==uid||!isAdminUser||!monitorMap)return;
  if(!ready.every(Boolean))return;
  const busy=new Map(monitorRides.map(x=>[x.driverId,x]));
- const drivers=monitorUsers.map(x=>{const ride=busy.get(x.id);return {...x,state:ride?(ride.rideStarted?'في رحلة':'مشغول'):(x.driverAccepting===true?'نشط':'متوقف')}});
+ const drivers=monitorUsers.map(x=>{const ride=busy.get(x.id);return {...x,state:ride?(ride.rideStarted?'في رحلة':'مشغول'):(driverBanActive(x)?'محظور':(x.driverAccepting===true?'نشط':'متوقف'))}});
  const states=['نشط','متوقف','مشغول','في رحلة'];
  box.innerHTML='<div class="admin-task-grid">'+states.map(k=>'<div class="admin-task"><small>'+k+'</small><strong>'+drivers.filter(d=>d.state===k).length+'</strong></div>').join('')+'</div><h3>السائقون المعتمدون</h3>'+drivers.map(d=>'<article class="admin-record">'+escapeHtml(d.driverName||d.email||d.id)+' — '+d.state+'</article>').join('')+'<h3>الرحلات الجارية</h3>'+monitorRides.map(x=>'<article class="admin-record"><p>'+escapeHtml(x.pickupName||'—')+' ← '+escapeHtml(x.destinationName||'—')+'</p><p>'+escapeHtml(x.driverName||x.driverId||'—')+' • '+(x.rideStarted?'في رحلة':'مقبولة')+' • '+escapeHtml(x.price)+' د.ل</p></article>').join('');
  monitorLayer.clearLayers();
@@ -1539,30 +1552,46 @@ async function loadSupport(admin){
  const rows=snap.docs.sort((a,b)=>(b.data().createdAt?.seconds||0)-(a.data().createdAt?.seconds||0));
  if(!rows.length)box.textContent='لا توجد شكاوى';
  for(const d of rows){const x=d.data(),card=document.createElement('article');card.className='admin-record';
- for(const value of [x.subject,x.message,'الرحلة: '+(x.rideId||'—'),'الحالة: '+({pending:'جديدة',processing:'قيد المعالجة',resolved:'تم الحل'}[x.status]||'—'),supportReplyLabel(x)]){const p=document.createElement('p');p.textContent=value;card.appendChild(p)}
+ for(const value of [x.subject,x.message,'الرحلة: '+(x.rideId||'—'),'الحالة: '+({pending:'جديدة',processing:'قيد المعالجة',resolved:'مغلقة'}[x.status]||'—'),supportReplyLabel(x)]){const p=document.createElement('p');p.textContent=value;card.appendChild(p)}
  const open=document.createElement('button');open.className='btn';open.textContent='فتح المحادثة';
- open.onclick=()=>openSupportChat(d.ref,admin,uid);card.appendChild(open);
+ open.onclick=()=>openSupportChat(d.ref,admin,uid,()=>loadSupport(admin));card.appendChild(open);
  box.appendChild(card)}
  }catch(e){box.textContent='تعذر تحميل الشكاوى: '+e.message}
 }
-function openSupportChat(ref,admin,uid){
- const overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff8fb;color:#35232d;display:flex;flex-direction:column;padding:16px;direction:rtl';
+let supportChatCleanup=null;
+function closeSupportChat(){if(supportChatCleanup)supportChatCleanup();}
+function openSupportChat(ref,admin,uid,onBack){
+ if(user?.uid!==uid||(admin&&!isAdminUser&&!canSupervise('support')))return;
+ closeSupportChat();
+ const overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff8fb;color:#35232d;display:flex;flex-direction:column;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));direction:rtl';
  const header=document.createElement('div'),back=document.createElement('button'),title=document.createElement('strong'),history=document.createElement('div'),form=document.createElement('form'),input=document.createElement('textarea'),send=document.createElement('button'),close=document.createElement('button'),notice=document.createElement('p');
- back.textContent='رجوع';title.textContent='دعم جايك';close.textContent='إنهاء المحادثة';send.textContent='إرسال';input.placeholder='اكتب رسالتك...';input.maxLength=2000;
- header.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;background:white;border-radius:20px;padding:14px';history.style.cssText='flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px 0';form.style.cssText='display:flex;gap:8px';input.style.cssText='flex:1;min-width:0;border:1px solid #ccc;border-radius:18px;padding:12px';send.style.cssText='background:#b93870;color:white;border:0;border-radius:24px;padding:13px 18px';back.style.cssText='background:#fce5ef;color:#a82e63;border:0;border-radius:14px;padding:10px';close.style.cssText=back.style.cssText;title.style.color='#a82e63';header.append(back,title);if(admin)header.append(close);form.append(input,send);overlay.append(header,history,notice,form);document.body.append(overlay);
- let ticket=null,rows=[],stopped=false,unsub=[],timer;
- const cleanup=()=>{if(stopped)return;stopped=true;unsub.forEach(f=>f());clearInterval(timer);overlay.remove()};
- back.onclick=cleanup;
- const active=()=>!stopped&&user?.uid===uid;
- const render=()=>{if(!active()){cleanup();return}if(!ticket)return;history.replaceChildren();title.textContent='دعم جايك — '+ticket.subject;
+ back.textContent='رجوع';title.textContent='دعم جايك';close.textContent='إنهاء المحادثة';send.textContent='إرسال';input.placeholder='اكتب رسالتك...';input.maxLength=2000;input.setAttribute('aria-label','رسالتك');send.type='submit';back.type=close.type='button';notice.setAttribute('role','status');notice.style.cssText='text-align:center;color:#8e365a;font-size:13px';
+ header.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;background:white;border-radius:20px;padding:14px';history.style.cssText='flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px 0';form.style.cssText='display:none;gap:8px';input.style.cssText='flex:1;min-width:0;border:1px solid #e5c7d4;border-radius:18px;padding:12px';send.style.cssText='background:#b93870;color:white;border:0;border-radius:24px;padding:13px 18px';back.style.cssText='background:#fce5ef;color:#a82e63;border:0;border-radius:14px;padding:10px';close.style.cssText=back.style.cssText;title.style.color='#a82e63';header.append(back,title);if(admin)header.append(close);form.append(input,send);overlay.append(header,history,notice,form);document.body.append(overlay);
+ let ticket=null,rows=[],stopped=false,unsub=[],timer,readyTicket=false,readyMessages=false,busy=false,failed=false;
+ const cleanup=()=>{if(stopped)return;stopped=true;unsub.forEach(f=>f());clearInterval(timer);overlay.remove();if(supportChatCleanup===cleanup)supportChatCleanup=null};
+ supportChatCleanup=cleanup;
+ const active=()=>!stopped&&user?.uid===uid&&(!admin||isAdminUser||canSupervise('support'));
+ back.onclick=()=>{const refresh=active();cleanup();if(refresh&&onBack)onBack()};
+ const canWrite=()=>active()&&!failed&&readyTicket&&readyMessages&&!busy&&['pending','processing'].includes(ticket?.status);
+ const controls=()=>{const open=['pending','processing'].includes(ticket?.status);form.style.display=(!failed&&readyTicket&&readyMessages&&open)?'flex':'none';send.disabled=input.disabled=!canWrite();close.disabled=!canWrite();close.hidden=!open;};
+ const render=()=>{if(!active()){cleanup();return}controls();if(!ticket||!readyTicket||!readyMessages||failed)return;history.replaceChildren();title.textContent='دعم جايك — '+ticket.subject;
  const bubble=(name,text,mine,stamp)=>{const p=document.createElement('div'),label=document.createElement('small'),body=document.createElement('div');p.style.cssText='max-width:85%;padding:12px;border-radius:22px;box-shadow:0 2px 8px #80334d12;white-space:pre-wrap;overflow-wrap:anywhere;align-self:'+(mine?'flex-start':'flex-end')+';background:'+(mine?'#b93870':'#ffffff')+';color:'+(mine?'white':'#222');label.textContent=name+(stamp?.toDate?' · '+stamp.toDate().toLocaleString('ar-LY'):'');body.textContent=text;p.append(label,body);history.append(p)};
- bubble('صاحب الشكوى',ticket.message,!admin,ticket.createdAt);if(ticket.reply)bubble(ticket.replyAuthorName||'رد سابق',ticket.reply,admin,ticket.updatedAt);rows.forEach(m=>bubble(m.senderName+(m.senderTitle?' — '+m.senderTitle:''),m.text,(m.senderRole==='staff')===admin,m.createdAt));const closed=ticket.status==='resolved';form.style.display=closed?'none':'flex';close.disabled=closed;notice.textContent=closed?'تم إنهاء المحادثة — لا يمكن إرسال رسائل إضافية.':'';history.scrollTop=history.scrollHeight;};
- const error=e=>{if(active())notice.textContent='تعذر تحديث المحادثة: '+e.message};
- unsub.push(ref.onSnapshot(s=>{if(!s.exists){cleanup();return}ticket=s.data();render()},error));
- unsub.push(ref.collection('messages').orderBy('createdAt','asc').onSnapshot(s=>{rows=s.docs.map(d=>d.data());render()},error));
+ bubble('صاحب الشكوى',ticket.message,!admin,ticket.createdAt);if(ticket.reply)bubble([ticket.replyAuthorName||'رد سابق',ticket.replyAuthorTitle].filter(Boolean).join(' — '),ticket.reply,admin,ticket.updatedAt);rows.forEach(m=>bubble(m.senderName+(m.senderTitle?' — '+m.senderTitle:''),m.text,(m.senderRole==='staff')===admin,m.createdAt));
+ if(ticket.status==='resolved'){
+  const end=document.createElement('div'),symbol=document.createElement('div'),heading=document.createElement('strong'),desc=document.createElement('div'),by=document.createElement('small');
+  end.style.cssText='align-self:center;margin:auto 0;padding:24px 20px;max-width:92%;width:340px;box-sizing:border-box;background:#fce8f1;border:1px solid #f0c8db;border-radius:24px;text-align:center;color:#8e365a;display:flex;flex-direction:column;align-items:center;gap:10px';
+  end.setAttribute('role','status');symbol.textContent='🔒';symbol.style.fontSize='28px';heading.textContent='تم إغلاق المحادثة';heading.style.fontSize='20px';
+  desc.textContent='شكراً لتواصلك مع فريق دعم جايك. لا يمكنك إرسال رسائل إضافية.';desc.style.cssText='font-size:14px;line-height:1.7';
+  end.append(symbol,heading,desc);if(ticket.closedByName){by.textContent='بواسطة '+ticket.closedByName+(ticket.closedByTitle?' — '+ticket.closedByTitle:'');end.append(by)}history.append(end);input.value='';notice.textContent='';
+ }else if(!busy){notice.textContent=''}
+ history.scrollTop=history.scrollHeight;};
+ const listenerError=e=>{if(!active())return;failed=true;ticket=null;rows=[];history.replaceChildren();input.value='';title.textContent='دعم جايك';notice.textContent='تعذر تحديث المحادثة. ارجع وافتحها مجدداً.';controls();console.warn('Support chat:',e.code||e.message)};
+ notice.textContent='جارٍ تحميل المحادثة...';controls();
+ unsub.push(ref.onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyTicket=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyTicket){controls();return}if(!s.exists){listenerError(Error('غير متاح'));return}ticket=s.data();render()},listenerError));
+ unsub.push(ref.collection('messages').orderBy('createdAt','asc').onSnapshot({includeMetadataChanges:true},s=>{if(!active()){cleanup();return}readyMessages=!s.metadata.fromCache&&!s.metadata.hasPendingWrites;if(!readyMessages){controls();return}rows=s.docs.map(d=>d.data());render()},listenerError));
  timer=setInterval(()=>{if(!active())cleanup()},1000);
- form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!active()||!ticket||ticket.status==='resolved'||!text)return;send.disabled=true;try{let identity={name:'صاحب الشكوى',title:''};if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(!active()||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor)}if(!active())return;await ref.collection('messages').add({text,senderRole:admin?'staff':'owner',senderName:identity.name,senderTitle:identity.title,createdAt:firebase.firestore.FieldValue.serverTimestamp()});input.value=''}catch(e){error(e)}finally{send.disabled=false}};
- close.onclick=async()=>{if(!admin||!active()||!ticket||ticket.status==='resolved'||!confirm('إنهاء المحادثة؟'))return;close.disabled=true;try{await saveStaffReply(ref,ticket.reply||'','resolved',uid)}catch(e){error(e);close.disabled=false}};
+ form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!canWrite()||!text)return;busy=true;controls();try{let identity={name:'صاحب الشكوى',title:''};if(admin){const actor=(await db.collection('admins').doc(uid).get({source:'server'})).data();if(!active()||!(actor?.role==='admin'||(actor?.role==='supervisor'&&actor.permissions?.includes('support'))))throw Error('غير مصرح');identity=staffIdentity(actor)}if(!active()||!['pending','processing'].includes(ticket?.status))return;await ref.collection('messages').add({text,senderRole:admin?'staff':'owner',senderName:identity.name,senderTitle:identity.title,createdAt:firebase.firestore.FieldValue.serverTimestamp()});input.value=''}catch(e){if(active())notice.textContent='تعذر إرسال الرسالة: '+e.message}finally{busy=false;controls()}};
+ close.onclick=async()=>{if(!admin||!canWrite()||!confirm('إنهاء المحادثة نهائياً؟ لن يمكن إرسال رسائل جديدة.'))return;busy=true;controls();try{await closeSupportTicket(ref,uid)}catch(e){if(active())notice.textContent='تعذر إغلاق المحادثة: '+e.message}finally{busy=false;controls()}};
 }
 function adminBack(){showAdminTask(null);}
 async function loadAdminDashboard(){
@@ -1631,14 +1660,47 @@ function renderAdminUsers(items){
  el('adminTrackingCount').textContent=items.filter(u=>u.role==='driver').length;
  renderAdminUserGroup(items.filter(u=>u.role!=='driver'),'adminUsers');
 }
+function banDurationLabel(days){return ({'-1':'دائم',0:'رفع الحظر',1:'يوم واحد',7:'7 أيام',30:'شهر (30 يوماً)'})[days]||'غير محدد'}
+function driverBanActive(data,now=Date.now()){
+ const days=data?.driverBanDays||0;if(days===-1)return true;
+ if(![1,7,30].includes(days))return false;
+ const start=data?.driverBanStartedAt?.toMillis?.();return !Number.isFinite(start)||start+days*86400000>now;
+}
+function driverBanLabel(data){
+ if(!driverBanActive(data))return 'غير محظور';
+ const days=data.driverBanDays,start=data.driverBanStartedAt?.toMillis?.();
+ return days===-1?'محظور بشكل دائم':'محظور حتى '+(Number.isFinite(start)?new Date(start+days*86400000).toLocaleString('ar-LY',{timeZone:'Africa/Tripoli'}):'تأكيد التوقيت من الخادم');
+}
+async function openDriverBan(uid,unban){
+ if(!user||!isAdminUser||uid===user.uid)return;
+ const manager=user.uid,old=el('driverBanDialog');if(old)old.remove();
+ const dialog=document.createElement('dialog');dialog.id='driverBanDialog';dialog.style.cssText='border:0;border-radius:22px;padding:22px;max-width:calc(100vw - 32px);width:360px;color:#442335;direction:rtl;box-shadow:0 12px 50px #49203844';
+ const form=document.createElement('form'),h=document.createElement('h3'),desc=document.createElement('p'),select=document.createElement('select'),reason=document.createElement('textarea'),label=document.createElement('label'),actions=document.createElement('div'),submit=document.createElement('button'),cancel=document.createElement('button'),status=document.createElement('p');
+ h.textContent=unban?'رفع حظر السائق':'حظر السائق';desc.textContent=unban?'يمكن للسائق تفعيل استقبال الرحلات بعد رفع الحظر إذا كان حسابه معتمداً.':'الحظر يمنع استقبال رحلات جديدة فقط، ولا يوقف الرحلة الجارية أو يغيّر الرصيد.';
+ for(const days of [1,7,30,-1]){const o=document.createElement('option');o.value=String(days);o.textContent=banDurationLabel(days);select.append(o)}
+ label.textContent='سبب '+(unban?'رفع الحظر':'الحظر');reason.required=true;reason.maxLength=500;reason.rows=3;reason.placeholder='اكتب السبب...';reason.setAttribute('aria-label',label.textContent);
+ select.setAttribute('aria-label','مدة الحظر');submit.type='submit';submit.textContent=unban?'رفع الحظر':'تأكيد الحظر';submit.className=unban?'admin-approve':'admin-reject';cancel.type='button';cancel.className='secondary';cancel.textContent='إلغاء';cancel.onclick=()=>dialog.close();actions.className='admin-actions';actions.append(cancel,submit);form.append(h,desc);if(!unban)form.append(select);form.append(label,reason,actions,status);dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ form.onsubmit=async e=>{e.preventDefault();const detail=reason.value.trim(),days=unban?0:Number(select.value);if(!detail||![-1,0,1,7,30].includes(days)||user?.uid!==manager||!isAdminUser)return;
+ submit.disabled=cancel.disabled=true;dialog.oncancel=e=>e.preventDefault();status.textContent='جارٍ الحفظ...';
+ try{
+  const ref=db.collection('users').doc(uid),event=db.collection('driverBanEvents').doc(),stamp=firebase.firestore.FieldValue.serverTimestamp();
+  await db.runTransaction(async tx=>{const snap=await tx.get(ref);if(user?.uid!==manager||!isAdminUser||!snap.exists||snap.data().role!=='driver')throw Error('تعذر تأكيد حساب السائق أو صلاحيات الإدارة');
+   tx.update(ref,{driverBanDays:days,driverBanReason:detail,driverBanStartedAt:stamp,lastDriverBanEventId:event.id,driverAccepting:false});
+   tx.set(event,{driverId:uid,actorUid:manager,actorName:'إدارة جايك',actorTitle:'الإدارة الرئيسية',action:days===0?'unban':'ban',days,reason:detail,createdAt:stamp});
+  });dialog.close();if(user?.uid===manager&&isAdminUser){await loadAdminDashboard();message('adminMessage',unban?'تم رفع الحظر.':'تم حظر السائق — '+banDurationLabel(days));}
+ }catch(e){status.textContent='تعذر تنفيذ العملية: '+e.message;submit.disabled=cancel.disabled=false;dialog.oncancel=null;}
+ };
+}
 function renderAdminUserGroup(items,id){
  const box=el(id);
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
  box.innerHTML=items.map(u=>{
  const driver=u.role==='driver',approved=driver&&u.approved===true;
+ const banned=driverBanActive(u),banAction=driver&&u.id!==user.uid&&['adminDrivers','adminTrackingDrivers'].includes(id)?'<div class="admin-actions"><button class="'+(banned?'admin-approve':'admin-reject')+'" data-ban-uid="'+escapeHtml(u.id)+'" data-unban="'+(banned?'1':'0')+'">'+(banned?'رفع الحظر':'حظر السائق')+'</button></div>':'';
  const action=id==='adminTrackingDrivers'&&driver&&u.id!==user.uid?'<div class="admin-actions"><button class="'+(approved?'admin-reject':'admin-approve')+'" data-driver-uid="'+escapeHtml(u.id)+'" data-driver-approve="'+(approved?'0':'1')+'">'+(approved?'إيقاف السائق مؤقتاً':'إعادة تفعيل السائق')+'</button><button class="admin-approve" data-driver-details="'+escapeHtml(u.id)+'">المستندات والإحصائيات</button></div>':'';
- return '<article class="admin-record" data-managed-uid="'+escapeHtml(u.id)+'"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.fullName||u.name||'—')+'</p><p><b>السيارة:</b> '+escapeHtml(u.vehicleType||'—')+'</p><p><b>الحالة:</b> '+(driver?(approved?'معتمد':'موقوف مؤقتاً'):'راكب')+'</p><p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+action+'<div class="managed-details"></div></article>';
+ return '<article class="admin-record" data-managed-uid="'+escapeHtml(u.id)+'"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.fullName||u.name||'—')+'</p><p><b>السيارة:</b> '+escapeHtml(u.vehicleType||'—')+'</p><p><b>الحالة:</b> '+(driver?(approved?'معتمد':'موقوف مؤقتاً'):'راكب')+'</p>'+(driver?'<p><b>الحظر:</b> '+escapeHtml(driverBanLabel(u))+'</p>'+(banned?'<p><b>السبب:</b> '+escapeHtml(u.driverBanReason||'—')+'</p>':''):'')+'<p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+banAction+action+'<div class="managed-details"></div></article>';
  }).join('');
+ box.querySelectorAll('[data-ban-uid]').forEach(b=>b.addEventListener('click',()=>openDriverBan(b.dataset.banUid,b.dataset.unban==='1')));
  box.querySelectorAll('[data-driver-uid]').forEach(b=>b.addEventListener('click',()=>setDriverApproval(b.dataset.driverUid,b.dataset.driverApprove==='1')));
  box.querySelectorAll('[data-driver-details]').forEach(b=>b.addEventListener('click',()=>showManagedDriver(b.dataset.driverDetails)));
 }
@@ -1889,6 +1951,7 @@ function renderDriverWalletBalance(){
  const sync=el('driverTopupSync');if(sync){sync.hidden=!driverWalletSyncMessage;sync.textContent=driverWalletSyncMessage;}
 }
 function stopDriverWalletSync(){
+ clearTimeout(driverBanExpiryTimer);driverBanExpiryTimer=null;
  driverWalletSyncGeneration++;const unsubscribe=driverWalletUnsubscribe;driverWalletUnsubscribe=null;driverWalletSyncUid=null;driverWalletSyncMessage='';
  if(unsubscribe)unsubscribe();
 }
@@ -1904,6 +1967,7 @@ function startDriverWalletSync(){
   if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites){driverWalletSyncMessage='بانتظار تأكيد الرصيد من الخادم.';renderDriverWalletBalance();return;}
   const data=snap.data();
   if(!snap.exists||data?.role!=='driver'||data.approved!==true){driverWalletSyncMessage='تعذر تأكيد أهلية المحفظة.';renderDriverWalletBalance();return;}
+  syncDriverBan(data);
   const balance=data.walletBalanceMinor??0;
   if(!Number.isSafeInteger(balance)){driverWalletSyncMessage='تعذر التحقق من قيمة الرصيد.';renderDriverWalletBalance();return;}
   profile.walletBalanceMinor=balance;driverWalletSyncMessage='';renderDriverWalletBalance();
@@ -2316,7 +2380,23 @@ async function calculateDriverEta(driverPoint,pickupPoint){
 }
 
 /* وضع السائق وزر استقبال الرحلات */
-let driverAccepting=false;
+let driverAccepting=false,driverBanExpiryTimer=null;
+function syncDriverBan(data){
+ if(!profile||profile.role!=='driver')return;
+ for(const key of ['driverBanDays','driverBanStartedAt','driverBanReason','lastDriverBanEventId'])profile[key]=data[key];
+ if(driverBanActive(profile)||(data.driverAccepting===false&&driverAccepting)){
+  profile.driverAccepting=false;driverAccepting=false;stopDriverPresence();dismissDriverAlert();
+  if(driverListener){driverListener();driverListener=null}
+  const pending=el('pendingRides');if(pending)pending.textContent=driverBanActive(profile)?'استقبال الرحلات متوقف بسبب الحظر.':'استقبال الرحلات متوقف.';
+ }
+ updateDriverAvailabilityButton();
+}
+function scheduleBanExpiry(){
+ clearTimeout(driverBanExpiryTimer);driverBanExpiryTimer=null;
+ if(!user||profile?.role!=='driver'||!driverBanActive(profile)||profile.driverBanDays===-1)return;
+ const end=profile.driverBanStartedAt?.toMillis?.()+profile.driverBanDays*86400000;
+ if(Number.isFinite(end)){const uid=user.uid;driverBanExpiryTimer=setTimeout(()=>{if(user?.uid===uid&&profile?.role==='driver')updateDriverAvailabilityButton()},Math.min(2147483647,Math.max(1000,end-Date.now()+1000)));}
+}
 let presenceWatch=null,presenceTimer=null,presenceLastWrite=0,presenceGeneration=0,presenceQueue=Promise.resolve(),presencePolling=false;
 function stopDriverPresence(remove=true){
  presenceGeneration++;
@@ -2330,10 +2410,10 @@ function stopDriverPresence(remove=true){
  return presenceQueue;
 }
 function startDriverPresence(){
- if(!user||profile?.role!=='driver'||profile.approved!==true||!driverAccepting||presenceTimer!==null)return;
+ if(!user||profile?.role!=='driver'||profile.approved!==true||!driverAccepting||driverBanActive(profile)||presenceTimer!==null)return;
  if(!navigator.geolocation){message('driverStatus','تحديد الموقع غير متاح على هذا الجهاز.');return}
  const uid=user.uid,generation=++presenceGeneration;
- const active=()=>generation===presenceGeneration&&user?.uid===uid&&driverAccepting&&profile?.role==='driver'&&profile.approved===true;
+ const active=()=>generation===presenceGeneration&&user?.uid===uid&&driverAccepting&&profile?.role==='driver'&&profile.approved===true&&!driverBanActive(profile);
  presenceLastWrite=0;
  const save=position=>{
   if(!active()||Date.now()-position.timestamp>30000)return;
@@ -2367,16 +2447,21 @@ function updateDriverAvailabilityButton(){
  button.style.display='flex';
  button.classList.toggle('is-active',driverAccepting);
  button.setAttribute('aria-pressed',String(driverAccepting));
- label.textContent=driverAccepting?'متصل — تستقبل الطلبات':'غير متصل — اضغط للتفعيل';
+ const banned=driverBanActive(profile);button.disabled=banned;
+ label.textContent=banned?(profile.driverBanDays===-1?'محظور بشكل دائم':'محظور مؤقتاً'):(driverAccepting?'متصل — تستقبل الطلبات':'غير متصل — اضغط للتفعيل');
+ const info=el('driverBanInfo');if(info){info.hidden=!banned;info.textContent=banned?driverBanLabel(profile)+' — السبب: '+(profile.driverBanReason||'يرجى التواصل مع الدعم'):'';}
+ scheduleBanExpiry();
 }
 async function toggleDriverAvailability(){
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true)return;
+ if(driverBanActive(profile)){alert(driverBanLabel(profile));return;}
  const next=!driverAccepting;
  if(next)unlockDriverAudio();
  try{
   await db.collection('users').doc(user.uid).set({driverAccepting:next},{merge:true});
-  driverAccepting=next;profile.driverAccepting=next;updateDriverAvailabilityButton();
-  if(next){
+  if(!user||profile?.role!=='driver')return;
+  driverAccepting=next&&!driverBanActive(profile);profile.driverAccepting=driverAccepting;updateDriverAvailabilityButton();
+  if(driverAccepting){
    startDriverPresence();
    unlockDriverAudio();
    if('Notification' in window&&Notification.permission==='default')try{await Notification.requestPermission()}catch(e){}
@@ -2410,7 +2495,7 @@ function showDriverPanel(){
  el('driverPanel').style.display='none';
  el('app').classList.add('driver-mode');
  selectedDriverPhoto=profile.driverPhotoURL||localStorage.getItem('ferrariDriverPhoto')||'';
- driverAccepting=profile.driverAccepting===true;updateDriverAvailabilityButton();
+ driverAccepting=profile.driverAccepting===true&&!driverBanActive(profile);updateDriverAvailabilityButton();
  if(driverAccepting)startDriverPresence();else stopDriverPresence();
  unlockDriverAudio();
  showLiveMap();loadPendingRides();loadActiveRides();
@@ -2738,6 +2823,7 @@ async function completeRide(rideId){
 async function acceptRide(rideId){
  if(isDeclinedRide(rideId)){alert('سبق أن رفضت هذه الرحلة.');return}
  if(!user||!profile||profile.role!=='driver'||profile.approved!==true){alert('حساب السائق غير معتمد');return}
+ if(driverBanActive(profile)){alert(driverBanLabel(profile));return;}
  if(!driverAccepting){alert('فعّل استقبال الرحلات أولاً.');return}
  const name=el('driverName').value.trim()||localStorage.getItem('ferrariDriverName')||'سائق جايك';
  const vehicle=el('vehicleType').value.trim()||localStorage.getItem('ferrariVehicleType')||'سيارة';
@@ -2749,7 +2835,7 @@ async function acceptRide(rideId){
    const ride=await tx.get(rideRef),driver=await tx.get(driverRef);
    if(!ride.exists||ride.data().status!=='pending')throw Error('الرحلة لم تعد متاحة.');
    const d=driver.data();
-   if(!d||d.role!=='driver'||d.approved!==true||d.driverAccepting!==true||(d.walletBalanceMinor??0)<=-3000)throw Error('حسابك غير متاح لاستقبال الرحلات.');
+   if(!d||d.role!=='driver'||d.approved!==true||d.driverAccepting!==true||driverBanActive(d)||(d.walletBalanceMinor??0)<=-3000)throw Error('حسابك غير متاح لاستقبال الرحلات.');
    if(user?.uid!==uid||!driverAccepting)throw Error('تم تغيير حالة الحساب.');
    tx.update(rideRef,{status:'accepted',driverId:uid,driverName:name,vehicleType:vehicle,driverPhone:phone,driverPhotoURL:photo,...(d.createdAt?.toMillis?{driverMemberSince:d.createdAt}:{})});
    tx.update(driverRef,{driverAccepting:false});
@@ -2806,6 +2892,7 @@ function toggleMenu(force){
  backdrop.classList.toggle('open',shouldOpen);
 }
 async function logout(){
+ closeSupportChat();
  pickupGpsGeneration++;closeManualPicker();
  el('supervisorPanel').style.display='none';el('supervisorRecords').replaceChildren();supervisorPermissions=[];el('identityActivityList').replaceChildren();el('supervisorActivityList').replaceChildren();el('supervisorList').replaceChildren();
  stopAdminAlerts();

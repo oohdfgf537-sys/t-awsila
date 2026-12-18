@@ -12,7 +12,8 @@ const {
   writeBatch,
   updateDoc,
   runTransaction,
-  serverTimestamp
+  serverTimestamp,
+  Timestamp
 } = require("firebase/firestore");
 
 const PROJECT_ID = "demo-ferrari-wallet-tests";
@@ -377,7 +378,9 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertFails(getDoc(doc(staff,"supportTickets/other")));
     await assertFails(staffReply(staff,"other","after-revocation",staffId,"Renamed Supervisor","الدعم الفني"));
     await assertSucceeds(staffChange(admin,staffId,{displayName:"Reinstated Supervisor",displayTitle:"مبرمج جايك",permissions:["support"],eventId:"reinstate-staff"}));
-    await assertSucceeds(staffReply(staff,"other","after-reinstatement",staffId,"Reinstated Supervisor","مبرمج جايك"));
+    await assertFails(staffReply(staff,"other","after-reinstatement",staffId,"Reinstated Supervisor","مبرمج جايك"));
+    await seed({"supportTickets/new-after-reinstatement":{ownerId:customerId,status:"pending"}});
+    await assertSucceeds(staffReply(staff,"new-after-reinstatement","new-after-reinstatement",staffId,"Reinstated Supervisor","مبرمج جايك"));
   });
 
   it("requires authenticated financial reviewer and preserves balances", async () => {
@@ -520,4 +523,100 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     await assertSucceeds(batch.commit());
     if((await getDoc(doc(admin,"users/"+driverId))).data().walletBalanceMinor!==-2000)throw Error("Incorrect correction");
   });
+  it("locks closed chats for both sides, preserves previous reply and records the actual closer", async()=>{
+    const oldTime=Timestamp.fromMillis(Date.now()-120000);
+    await seed({
+      ["admins/"+adminId]:{role:"admin"},
+      ["admins/"+staffId]:{role:"supervisor",permissions:["support"],displayName:"Verified Staff",displayTitle:"الدعم الفني"},
+      "supportTickets/chat":{ownerId:driverId,subject:"Help",message:"First",status:"processing",reply:"Old reply",replyAuthorName:"Original",replyAuthorTitle:"مشرف جايك",updatedAt:oldTime}
+    });
+    const owner=driverDb(), staff=driverDb(staffId), admin=driverDb(adminId);
+    const writeMessage=(db,id,role,name,title)=>setDoc(doc(db,"supportTickets/chat/messages/"+id),{text:"Test reply",senderRole:role,senderName:name,senderTitle:title,createdAt:serverTimestamp()});
+    await assertSucceeds(writeMessage(owner,"1","owner","صاحب الشكوى",""));
+    await assertSucceeds(writeMessage(staff,"2","staff","Verified Staff","الدعم الفني"));
+    await assertFails(writeMessage(owner,"fake","staff","إدارة جايك","الإدارة الرئيسية"));
+    await assertFails(writeMessage(driverDb(customerId),"intruder","owner","صاحب الشكوى",""));
+    const close=(db,actorUid,actorName,actorTitle,id="close-1",withMessage=false)=>{
+      const batch=writeBatch(db);
+      batch.update(doc(db,"supportTickets/chat"),{status:"resolved",closedAt:serverTimestamp(),closedByName:actorName,closedByTitle:actorTitle,lastSupervisorActionId:id});
+      batch.set(doc(db,"supervisorActivity/"+id),{actorUid,actorName,actorTitle,action:"support_close",ticketId:"chat",status:"resolved",createdAt:serverTimestamp()});
+      if(withMessage)batch.set(doc(db,"supportTickets/chat/messages/last"),{text:"After close",senderRole:"staff",senderName:actorName,senderTitle:actorTitle,createdAt:serverTimestamp()});
+      return batch.commit();
+    };
+    await assertFails(close(owner,driverId,"صاحب الشكوى",""));
+    await assertFails(close(staff,staffId,"إدارة جايك","الإدارة الرئيسية"));
+    await assertFails(close(staff,staffId,"Verified Staff","الدعم الفني","race",true));
+    await assertSucceeds(close(staff,staffId,"Verified Staff","الدعم الفني"));
+    const saved=(await getDoc(doc(owner,"supportTickets/chat"))).data();
+    if(saved.replyAuthorName!=="Original"||saved.updatedAt.toMillis()!==oldTime.toMillis()||saved.closedByName!=="Verified Staff")throw Error("Changed historical identity");
+    await assertSucceeds(getDoc(doc(owner,"supportTickets/chat/messages/1")));
+    await assertFails(getDoc(doc(driverDb(otherId),"supportTickets/chat/messages/1")));
+    await assertFails(writeMessage(owner,"3","owner","صاحب الشكوى",""));
+    await assertFails(writeMessage(admin,"4","staff","إدارة جايك","الإدارة الرئيسية"));
+    await assertFails(close(admin,adminId,"إدارة جايك","الإدارة الرئيسية","reclose"));
+    await assertFails(staffReply(admin,"chat","reopen",adminId,"إدارة جايك","الإدارة الرئيسية",{status:"processing"}));
+    await assertFails(updateDoc(doc(admin,"supervisorActivity/close-1"),{actorName:"Fake"}));
+  });
+
+  it("allows only an audited main-admin ban or release and preserves balances and approval",async()=>{
+    await seed({
+      ["admins/"+adminId]:{role:"admin"},["admins/"+staffId]:{role:"supervisor",permissions:["support"]},
+      ["users/"+driverId]:{role:"driver",approved:true,driverAccepting:true,walletBalanceMinor:5000},
+      ["users/"+customerId]:{role:"customer",approved:false}
+    });
+    const admin=driverDb(adminId),driver=driverDb(), staff=driverDb(staffId);
+    const ref=doc(admin,"users/"+driverId);
+    const ban=(db,days,id,overrides={},target=driverId)=>{
+      const batch=writeBatch(db);
+      batch.update(doc(db,"users/"+target),{driverBanDays:days,driverBanStartedAt:serverTimestamp(),driverBanReason:"Test reason",lastDriverBanEventId:id,driverAccepting:false});
+      batch.set(doc(db,"driverBanEvents/"+id),{driverId:target,actorUid:adminId,actorName:"إدارة جايك",actorTitle:"الإدارة الرئيسية",action:days===0?"unban":"ban",days,reason:"Test reason",createdAt:serverTimestamp(),...overrides});
+      return batch.commit();
+    };
+    await assertFails(ban(driver,7,"self"));await assertFails(ban(staff,7,"staff",{actorUid:staffId}));
+    await assertFails(updateDoc(ref,{driverBanDays:7}));
+    await assertFails(ban(admin,2,"bad-days"));await assertFails(ban(admin,7,"bad-name",{actorName:"Fake"}));
+    await assertFails(ban(admin,7,"bad-reason",{reason:""}));await assertFails(ban(admin,7,"bad-target",{},customerId));
+    for(const days of [1,7,30,-1]){
+      await assertSucceeds(ban(admin,days,"ban-"+days));
+      await assertFails(updateDoc(doc(driver,"users/"+driverId),{driverAccepting:true}));
+      await assertFails(updateDoc(ref,{driverAccepting:true}));
+      await assertFails(updateDoc(doc(driver,"users/"+driverId),{driverBanDays:0}));
+      await assertFails(setDoc(doc(driver,"driverPresence/"+driverId),{lat:32,lng:13,available:true,updatedAt:serverTimestamp()}));
+    }
+    await assertFails(updateDoc(doc(admin,"driverBanEvents/ban-7"),{reason:"Altered"}));
+    await assertFails(deleteDoc(doc(admin,"driverBanEvents/ban-7")));
+    await assertFails(getDoc(doc(driver,"driverBanEvents/ban-7")));
+    await assertSucceeds(ban(admin,0,"release"));
+    await assertSucceeds(updateDoc(doc(driver,"users/"+driverId),{driverAccepting:true}));
+    const d=(await getDoc(ref)).data();if(d.walletBalanceMinor!==5000||d.approved!==true)throw Error("Ban altered approval or money");
+  });
+
+  it("uses server time for temporary bans, blocks new rides and permits an ongoing ride",async()=>{
+    const pending={customerId,status:"pending",distance:2,price:8};
+    const driver=driverDb(),ref=doc(driver,"users/"+driverId);
+    const acceptance={status:"accepted",driverId,driverName:"Test",vehicleType:"standard",driverPhone:"000000000",driverPhotoURL:""};
+    const presence=()=>setDoc(doc(driver,"driverPresence/"+driverId),{lat:32,lng:13,available:true,updatedAt:serverTimestamp()});
+    for(const days of [1,7,30,-1]){
+      await seed({["users/"+driverId]:{role:"driver",approved:true,driverAccepting:true,walletBalanceMinor:1000,driverBanDays:days,driverBanStartedAt:Timestamp.fromMillis(Date.now()-60000)},
+        ["rides/pending-"+days]:pending});
+      const ride=doc(driver,"rides/pending-"+days);
+      await assertFails(getDoc(ride));await assertFails(updateDoc(ride,acceptance));await assertFails(presence());
+    }
+    await seed({"rides/current":{customerId,driverId,status:"accepted",driverArrived:false,rideStarted:false,price:20}});
+    const current=doc(driver,"rides/current");
+    await assertSucceeds(getDoc(current));await assertSucceeds(updateDoc(current,{driverArrived:true}));
+    await assertSucceeds(updateDoc(current,{rideStarted:true,rideStartedAt:serverTimestamp()}));
+    const batch=writeBatch(driver);
+    batch.update(current,{status:"completed"});
+    batch.update(ref,{walletBalanceMinor:800,lastCommissionRideId:"current"});
+    batch.set(doc(driver,"commissionTransactions/current"),{rideId:"current",driverId,customerId,fareMinor:2000,commissionMinor:200,rateBasisPoints:1000,balanceBeforeMinor:1000,balanceAfterMinor:800,createdAt:serverTimestamp()});
+    await assertSucceeds(batch.commit());
+    for(const days of [1,7,30]){
+      await seed({["users/"+driverId]:{role:"driver",approved:true,driverAccepting:false,walletBalanceMinor:800,driverBanDays:days,driverBanStartedAt:Timestamp.fromMillis(Date.now()-(days+1)*86400000)},
+        ["rides/expired-"+days]:pending});
+      await assertSucceeds(updateDoc(ref,{driverAccepting:true}));await assertSucceeds(presence());
+      await assertSucceeds(updateDoc(doc(driver,"rides/expired-"+days),acceptance));
+    }
+  });
+
 });
