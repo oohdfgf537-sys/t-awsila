@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v18-driver-gps";
+const CACHE_NAME = "jayek-app-v19-gps-fallback";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
