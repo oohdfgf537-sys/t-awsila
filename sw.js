@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v20-support-conversation";
+const CACHE_NAME = "jayek-app-v21-support-chat";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
