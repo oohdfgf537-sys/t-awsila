@@ -2365,19 +2365,33 @@ function createDriverCarIcon(heading){
  const html='<div class="ferrari-live-car" style="width:38px;height:64px;transform:rotate('+angle+'deg)"><svg viewBox="0 0 38 64" width="38" height="64" aria-hidden="true"><path d="M6 10H2V22H6M32 10H36V22H32M6 43H2V55H6M32 43H36V55H32" fill="#202126"/><path d="M19 2C8 2 6 8 5 17L7 28L5 48Q5 62 19 62Q33 62 33 48L31 28L33 17C32 8 30 2 19 2Z" fill="#d60020" stroke="#790012" stroke-width="1"/><path d="M19 4Q9 4 8 14L11 17L19 13L27 17L30 14Q29 4 19 4" fill="#ff3945"/><path d="M10 21Q19 16 28 21L25 30H13Z" fill="#263541"/><path d="M13 32H25V41H13Z" fill="#ef182e"/><path d="M12 43H26L29 51Q19 54 9 51Z" fill="#222b34"/><path d="M7 25L10 32V41L7 46M31 25L28 32V41L31 46" fill="#880018"/><path d="M8 9L14 6L12 12L8 15M30 9L24 6L26 12L30 15" fill="#fff5d9"/><path d="M7 55H14M24 55H31" stroke="#ff9b95" stroke-width="2.5"/><path d="M10 59H28" stroke="#25252a" stroke-width="3"/><path d="M5 24L1 26V29H5M33 24L37 26V29H33" fill="#d60020"/></svg></div>';
  return L.divIcon({className:'',html,iconSize:[38,64],iconAnchor:[19,32]});
 }
+// Keep local GPS rendering responsive while limiting remote writes per active watch.
+function createRideLocationGate(intervalMs=5000){
+ let nextAt=0,busy=false;
+ return {
+  tryStart(now=Date.now()){
+   if(busy||now<nextAt)return false;
+   busy=true;nextAt=now+intervalMs;return true;
+  },
+  finish(){busy=false;}
+ };
+}
  function startDriverLocationSharing(rideId){
  if(!navigator.geolocation){message('driverStatus','هذا المتصفح لا يدعم تحديد الموقع.');return}
  if(driverTrackingRideId===rideId&&driverLocationWatchId!==null)return;
  stopDriverLocationSharing();driverTrackingRideId=rideId;
+ const locationGate=createRideLocationGate(),trackingUid=user?.uid;
  message('driverStatus','🟢 مشاركة موقعك مباشرة مع الراكب أثناء الرحلة.');
  driverLocationWatchId=navigator.geolocation.watchPosition(async pos=>{
-  if(!user||driverTrackingRideId!==rideId)return;
+  if(!trackingUid||user?.uid!==trackingUid||driverTrackingRideId!==rideId)return;
   const latitude=pos.coords.latitude,longitude=pos.coords.longitude;
   try{
    driverCurrentPoint=L.latLng(latitude,longitude);
    const selfIcon=createDriverCarIcon(pos.coords.heading);
    if(!driverSelfMarker)driverSelfMarker=L.marker(driverCurrentPoint,{icon:selfIcon,zIndexOffset:1050}).addTo(map).bindPopup('موقعك كسائق');else {driverSelfMarker.setLatLng(driverCurrentPoint);driverSelfMarker.setIcon(selfIcon);}
-   await db.collection('rides').doc(rideId).update({driverLocation:{lat:latitude,lng:longitude,heading:Number.isFinite(pos.coords.heading)?pos.coords.heading:0,accuracy:pos.coords.accuracy||0,updatedAt:Date.now()}});
+   if(!locationGate.tryStart())return;
+   try{await db.collection('rides').doc(rideId).update({driverLocation:{lat:latitude,lng:longitude,heading:Number.isFinite(pos.coords.heading)?pos.coords.heading:0,accuracy:pos.coords.accuracy||0,updatedAt:Date.now()}});}finally{locationGate.finish();}
+   if(user?.uid!==trackingUid||driverTrackingRideId!==rideId)return;
    if(driverSelfMarker)driverSelfMarker.setIcon(selfIcon);
    if(driverPhase==='trip'&&map)map.panTo(driverCurrentPoint);
    if(driverPhase==='trip'||driverPhase==='pickup')calculatePassengerRoute(driverCurrentPoint,driverPhase==='trip'?driverTarget:passengerCurrentPoint||driverTarget);
@@ -2393,14 +2407,17 @@ function startPassengerLocationSharing(rideId){
  if(!navigator.geolocation){el('rideSearchStatus').textContent='متصفحك لا يدعم مشاركة الموقع المباشر.';return}
  if(passengerTrackingRideId===rideId&&passengerLocationWatchId!==null)return;
  stopPassengerLocationSharing();passengerTrackingRideId=rideId;
+ const locationGate=createRideLocationGate(),trackingUid=user?.uid;
  el('rideSearchStatus').textContent='🟢 تتم مشاركة موقعك المباشر مع السائق أثناء الرحلة المقبولة.';
  passengerLocationWatchId=navigator.geolocation.watchPosition(async pos=>{
-  if(!user||passengerTrackingRideId!==rideId)return;
+  if(!trackingUid||user?.uid!==trackingUid||passengerTrackingRideId!==rideId)return;
   const lat=pos.coords.latitude,lng=pos.coords.longitude;
   const here=L.latLng(lat,lng);
   if(!customerLiveMarker)customerLiveMarker=L.circleMarker(here,{radius:8,color:'#fff',weight:3,fillColor:'#ed1675',fillOpacity:1}).addTo(map).bindPopup('موقعك المباشر');else customerLiveMarker.setLatLng(here);
+  if(!locationGate.tryStart())return;
   try{await db.collection('rides').doc(rideId).update({passengerLocation:{lat,lng,accuracy:pos.coords.accuracy||0,updatedAt:Date.now()}})}
   catch(e){console.warn('تعذر تحديث موقع الراكب:',e);el('rideSearchStatus').textContent='تعذر مشاركة موقعك المباشر: '+e.message}
+  finally{locationGate.finish();}
  },err=>{el('rideSearchStatus').textContent='اسمح للتطبيق بالوصول إلى موقعك لمشاركته مع السائق.';console.warn(err)},
  {enableHighAccuracy:true,maximumAge:4000,timeout:20000});
 }
@@ -2447,7 +2464,7 @@ async function calculatePassengerRoute(origin,target){
  const version=driverRouteVersion,trip=driverPhase==='trip';
  if(trip)target=driverTarget;
  if(!target)return;
- const now=Date.now();if(now-driverRouteFetchAt<12000)return;driverRouteFetchAt=now;
+ const now=Date.now();if(now-driverRouteFetchAt<20000)return;driverRouteFetchAt=now;
  const label=trip?'الوجهة النهائية':'الراكب',color=trip?'#1677e8':'#ed1675';
  try{
  const response=await fetch('https://router.project-osrm.org/route/v1/driving/'+origin.lng+','+origin.lat+';'+target.lng+','+target.lat+'?overview=full&geometries=geojson');
@@ -2518,7 +2535,7 @@ function updateCustomerDriverLocation(loc,followDriver=false){
   if(followDriver){map.panTo(point,{animate:true,duration:0.6});}
  if(passengerCameraPhase==='pickup'&&customerRidePickup){const distance=point.distanceTo(customerRidePickup);const band=distance>2000?0:distance>500?1:distance>120?2:3;if(band!==passengerCameraBand){passengerCameraBand=band;map.fitBounds(L.latLngBounds([point,customerRidePickup]),{padding:[65,85],maxZoom:[14,15,17,18][band],animate:true});}}
  const now=Date.now();
- if(passengerCameraPhase==='pickup'&&customerRidePickup&&(!lastEtaPoint||point.distanceTo(lastEtaPoint)>120||now-lastEtaFetchAt>20000)){
+ if(passengerCameraPhase==='pickup'&&customerRidePickup&&(!lastEtaPoint||(now-lastEtaFetchAt>=20000&&(point.distanceTo(lastEtaPoint)>120||now-lastEtaFetchAt>=45000)))){
   lastEtaPoint=point;lastEtaFetchAt=now;calculateDriverEta(point,customerRidePickup);
  }
 }
@@ -2796,7 +2813,8 @@ async function showPassengerTripOnMap(ride){
  const origin=driverLiveMarker?driverLiveMarker.getLatLng():null;
  if(!origin)return;
  const now=Date.now();
- if(customerTripRoute&&customerTripRouteOrigin&&origin.distanceTo(customerTripRouteOrigin)<150&&now-customerTripRouteAt<18000)return;
+ if(customerTripRouteAt&&now-customerTripRouteAt<20000)return;
+ if(customerTripRoute&&customerTripRouteOrigin&&origin.distanceTo(customerTripRouteOrigin)<150&&now-customerTripRouteAt<45000)return;
  customerTripRouteAt=now;customerTripRouteOrigin=origin;
  try{
   const url='https://router.project-osrm.org/route/v1/driving/'+origin.lng+','+origin.lat+';'+destination.lng+','+destination.lat+'?overview=full&geometries=geojson';
