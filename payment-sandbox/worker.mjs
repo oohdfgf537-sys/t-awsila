@@ -6,6 +6,7 @@ const UID = /^ferrari-phone-[a-f0-9]{64}$/;
 const ORDER = /^JAYEK-SBX-[a-f0-9]{32}$/;
 const TEST_METHOD_NAME = 'ون باي - تجريبي';
 const TEST_PROJECT = 'jayek-payment-sandbox-2026';
+const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const enc = new TextEncoder();
 class Fault extends Error { constructor(code,status=400){super(code);this.status=status;} }
@@ -182,6 +183,35 @@ async function sameSecret(a,b){
   const [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest('SHA-256',enc.encode(v))));
   let diff=0;for(let i=0;i<32;i++)diff|=new Uint8Array(x)[i]^new Uint8Array(y)[i];return diff===0;
 }
+// Read only: distinguish provider access/shape failures from missing subscription
+// and unavailable/mismatched secret. Never return subscription contents.
+export async function subscriptionChecks(send,secret){
+  const result={webhookSubscription:false,webhookSecretMatches:false,webhookLookupStatus:null,webhookLookupResult:'unavailable',webhookSecretStatus:'not-checked'};
+  try{
+    const r=await send();
+    result.webhookLookupStatus=r.status;
+    if(r.status!==200){result.webhookLookupResult='http-error';return result;}
+    if(!Array.isArray(r.data)){result.webhookLookupResult='unexpected-format';return result;}
+    // Provider documentation uses PascalCase, JSON responses may use camelCase.
+    // Do not trust ambiguous conflicting representations.
+    const field=(row,camel,pascal)=>{
+      if(Object.hasOwn(row,camel)&&Object.hasOwn(row,pascal)&&row[camel]!==row[pascal])return undefined;
+      return row[camel]??row[pascal];
+    };
+    const paid=r.data.filter(x=>x&&typeof x==='object'&&field(x,'event','Event')===2);
+    if(paid.length!==1){result.webhookLookupResult=paid.length?'ambiguous-subscription':'paid-subscription-not-found';return result;}
+    const row=paid[0];
+    if(field(row,'isActive','IsActive')!==true){result.webhookLookupResult='subscription-not-active';return result;}
+    if(field(row,'url','Url')!==WEBHOOK_URL){result.webhookLookupResult='callback-mismatch';return result;}
+    result.webhookSubscription=true;
+    result.webhookLookupResult='matched';
+    const value=field(row,'secretKey','SecretKey');
+    if(typeof value!=='string'||!value){result.webhookSecretStatus='not-returned';return result;}
+    result.webhookSecretMatches=await sameSecret(value,secret);
+    result.webhookSecretStatus=result.webhookSecretMatches?'matched':'not-matched-or-masked';
+  }catch{}
+  return result;
+}
 async function preflight(req,e){
   if(!e.PAYMENT_TEST_SECRET||e.PAYMENT_TEST_SECRET.length<32||!await sameSecret(req.headers.get('X-Test-Secret'),e.PAYMENT_TEST_SECRET))fail('UNAUTHORIZED',401);
   config(e,true);
@@ -189,27 +219,30 @@ async function preflight(req,e){
   const checks={};
   try{const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));await s.get('sandboxWallets',e.PILOT_DRIVER_UID);checks.firebaseSandboxReadable=true;}catch{checks.firebaseSandboxReadable=false;}
   try{checks.testMethodId=await testMethod(api);}catch{checks.testMethodId=null;}
-  try{
-    const subscriptions=await api('/Webhook/subscriptions');
-    const paid=Array.isArray(subscriptions)?subscriptions.filter(x=>x.event===2&&x.isActive===true&&x.url==='https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone'):[];
-    checks.webhookSubscription=paid.length===1;
-    checks.webhookSecretMatches=paid.length===1&&await sameSecret(paid[0].secretKey,e.EZONE_WEBHOOK_SECRET);
-  }catch{checks.webhookSubscription=false;checks.webhookSecretMatches=false;}
+  Object.assign(checks,await subscriptionChecks(()=>requestJSON(EZONE+'/Webhook/subscriptions',{
+    headers:{'X-API-Key':e.EZONE_API_KEY,Accept:'application/json'}
+  }),e.EZONE_WEBHOOK_SECRET));
   return {success:checks.firebaseSandboxReadable&&positiveId(checks.testMethodId)&&checks.webhookSubscription&&checks.webhookSecretMatches,checks,sandboxEnabled:false,walletCredited:false,diagnosticOnly:true};
 }
 export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.1-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.2-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'});
   try{
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
     // Disabled webhook mode checks only signature. No network or wallet operations.
     if(req.method==='POST'&&url.pathname==='/webhook/ezone'&&e.SANDBOX_ENABLED==='false'){
       if(e.EZONE_BASE_URL!==EZONE||!e.EZONE_WEBHOOK_SECRET)fail('SANDBOX_DISABLED',503);
       const event=await signedPayload(await body(req),req.headers.get('X-Signature'),e.EZONE_WEBHOOK_SECRET);
-      if(event?.event!==2||event.transactionType!=='online')fail('UNSUPPORTED_EVENT');
-      if(ORDER.test(event.orderReference||''))fail('SANDBOX_DISABLED',503);
+      // Provider's dummy Paid event can use offline. This exception applies
+      // ONLY with payments disabled and never grants permission to settle.
+      if(event?.event!==2||!['online','offline'].includes(event.transactionType)||
+        !positiveId(event.transactionId)||!Number.isFinite(Date.parse(event.updatedUtc)))fail('UNSUPPORTED_EVENT');
+      if(typeof event.orderReference==='string'&&event.orderReference.startsWith('JAYEK-SBX-'))fail('SANDBOX_DISABLED',503);
+      if(event.orderReference!==null&&typeof event.orderReference!=='string')fail('UNSUPPORTED_EVENT');
+      // Fixed diagnostic message only: never log raw payload, headers or secret.
+      console.info('JAYEK_SANDBOX_WEBHOOK_SIGNATURE_VERIFIED_NO_CREDIT');
       return reply({success:true,signatureVerified:true,diagnosticOnly:true,walletCredited:false,sandboxEnabled:false});
     }
     config(e);

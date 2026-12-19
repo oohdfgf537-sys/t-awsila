@@ -71,3 +71,23 @@ sandbox API returns a different schema or method name, fail closed and review
 with the provider. Do not relax the constraint or switch to a live base URL.
 The configured Firebase project must be exactly jayek-payment-sandbox-2026;
 the application origin must be https://oohdfgf537-sys.github.io.
+
+## v1.1.2 webhook verification (keep disabled)
+The provider-supplied Paid dummy payload may use transactionType=offline.
+Only while SANDBOX_ENABLED=false, a correctly signed Paid event with a
+non-JAYEK-SBX reference (or null reference) is acknowledged for diagnostics;
+it cannot touch Firestore or create a wallet credit. Offline transactions
+remain ineligible for actual settlement. All JAYEK-SBX-prefixed events
+are blocked while disabled. Missing/invalid signatures still return 401.
+Preflight distinguishes HTTP errors, unexpected formats, missing/ambiguous
+subscriptions, inactive subscriptions, callback mismatch and absent/mismatched
+(or masked) secrets. It accepts documented PascalCase and camelCase fields,
+and never exposes the response or key. A failed or masked subscription lookup
+does not constitute evidence of verified configuration.
+After deploying this version with SANDBOX_ENABLED=false, open the Worker
+live logs and send the provider's Paid test event from its sandbox dashboard.
+A fresh log line JAYEK_SANDBOX_WEBHOOK_SIGNATURE_VERIFIED_NO_CREDIT confirms
+that the Worker verified a signed Paid notification while disabled; no payload,
+secret, headers, personal data, or balance is logged by this code. Do not
+enable if subscription lookup or actual signature verification is unresolved.
+No actual provider or Firebase write is exercised by the unit tests.

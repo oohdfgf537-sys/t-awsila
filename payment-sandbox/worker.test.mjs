@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -54,4 +54,52 @@ test('preflight denied without secret and payment endpoints remain disabled',asy
  const env={SANDBOX_ENABLED:'false',PAYMENT_TEST_SECRET:'a'.repeat(64)};
  const r=await worker.fetch(new Request('https://worker.test/sandbox/preflight',{method:'POST'}),env);assert.equal(r.status,401);
  for(const path of ['create','verify','balance'])assert.equal((await worker.fetch(new Request('https://worker.test/sandbox/'+path,{method:'POST'}),env)).status,503);
+});
+
+const dummy={event:2,transactionId:12345,transactionType:'offline',orderReference:'ORDER-2025-001',amount:100.5,commission:2.5,deliveryCompany:1,updatedUtc:'2025-01-15T10:30:00Z'};
+const makeSignature=raw=>createHmac('sha256','example-test-secret').update(raw).digest('base64');
+test('provider offline dummy is signed diagnostic only; no outbound calls or credits',async()=>{
+ const raw=JSON.stringify(dummy);
+ const env={SANDBOX_ENABLED:'false',EZONE_BASE_URL:'https://test.ezonepay.ly',EZONE_WEBHOOK_SECRET:'example-test-secret'};
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;throw new Error('unexpected outbound call');};
+ try{
+  const send=(body,sig)=>worker.fetch(new Request('https://worker.test/webhook/ezone',{method:'POST',headers:{'X-Signature':sig},body}),env);
+  for(let i=0;i<3;i++){
+    const r=await send(raw,makeSignature(raw));assert.equal(r.status,200);
+    assert.deepEqual(await r.json(),{success:true,signatureVerified:true,diagnosticOnly:true,walletCredited:false,sandboxEnabled:false,environment:'sandbox',livePaymentsEnabled:false});
+  }
+  assert.equal((await send(raw+' ',makeSignature(raw))).status,401);
+  assert.equal((await send(raw,createHmac('sha256','wrong').update(raw).digest('base64'))).status,401);
+  for(const orderReference of ['JAYEK-SBX-'+'a'.repeat(32),'JAYEK-SBX-malformed']){
+    const b=JSON.stringify({...dummy,orderReference});assert.equal((await send(b,makeSignature(b))).status,503);
+  }
+  for(const e of [{...dummy,event:5},{...dummy,transactionType:'cashout'},{...dummy,transactionId:0},{...dummy,updatedUtc:'invalid'}]){
+    const b=JSON.stringify(e);assert.equal((await send(b,makeSignature(b))).status,400);
+  }
+  assert.equal(calls,0);
+ }finally{globalThis.fetch=originalFetch;}
+});
+test('offline events remain forbidden for settlement even with valid signatures and order',async()=>{
+ const raw=Buffer.from(JSON.stringify({...dummy,orderReference:'JAYEK-SBX-'+'a'.repeat(32)}));
+ await assert.rejects(verifiedEvent(raw,makeSignature(raw),'example-test-secret'),/UNSUPPORTED_EVENT/);
+});
+test('subscription diagnostics verify each documented case without returning key or URL',async()=>{
+ const url='https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
+ const secret='fake-secret-for-unit-tests';
+ const row={event:2,url,isActive:true,secretKey:secret};
+ const check=(status,data)=>subscriptionChecks(async()=>({status,data}),secret);
+ for(const r of [row,{Event:2,Url:url,IsActive:true,SecretKey:secret}]){
+   const out=await check(200,[r]);assert.equal(out.webhookSubscription,true);assert.equal(out.webhookSecretMatches,true);
+   assert.equal(out.webhookSecretStatus,'matched');assert.ok(!JSON.stringify(out).includes(secret));assert.ok(!JSON.stringify(out).includes(url));
+ }
+ for(const [status,data,reason] of [[403,null,'http-error'],[401,null,'http-error'],[200,{},'unexpected-format'],[200,[],'paid-subscription-not-found'],[200,[row,row],'ambiguous-subscription'],[200,[{...row,isActive:false}],'subscription-not-active'],[200,[{...row,url:'https://wrong.example/'}],'callback-mismatch'],[200,[{...row,Url:'https://wrong.example/'}],'callback-mismatch']]){
+   const out=await check(status,data);assert.equal(out.webhookLookupResult,reason);assert.equal(out.webhookLookupStatus,status);assert.equal(out.webhookSubscription,false);assert.equal(out.webhookSecretMatches,false);
+ }
+ for(const [key,reason] of [[undefined,'not-returned'],['***','not-matched-or-masked'],['wrong','not-matched-or-masked']]){
+   const out=await check(200,[{...row,secretKey:key}]);assert.equal(out.webhookSubscription,true);assert.equal(out.webhookSecretMatches,false);assert.equal(out.webhookSecretStatus,reason);
+ }
+ const out=await subscriptionChecks(async()=>{throw new Error('fake upstream failure');},secret);
+ assert.equal(out.webhookLookupResult,'unavailable');assert.equal(out.webhookLookupStatus,null);
 });
