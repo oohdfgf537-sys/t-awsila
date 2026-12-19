@@ -1,0 +1,10 @@
+name = "jayek-payment"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+[vars]
+SANDBOX_ENABLED = "false"
+EZONE_BASE_URL = "https://test.ezonepay.ly"
+# Configure these in the dashboard after creating a separate sandbox project:
+# SANDBOX_FIREBASE_PROJECT, FIREBASE_WEB_API_KEY, PILOT_DRIVER_UID,
+# APP_ORIGIN, EZONE_TEST_CUSTOMER_PHONE.
+# Secrets: EZONE_API_KEY, EZONE_WEBHOOK_SECRET, SANDBOX_SERVICE_ACCOUNT_JSON.
