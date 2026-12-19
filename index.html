@@ -768,7 +768,7 @@ auth.onAuthStateChanged(async u=>{
  stopChatNotice();closeFerrariChat();closeSupportChat();stopSupportList();
  if(!u)stopDriverPresence(false);
  stopAdminAlerts();
- stopDriverWalletSync();stopDriverTopupHistory();const banDialog=el('driverBanDialog');if(banDialog?.open)banDialog.close();
+ stopDriverWalletSync();stopDriverTopupHistory();const debtDialog=el('driverDebtDialog');if(debtDialog?.open)debtDialog.close();const banDialog=el('driverBanDialog');if(banDialog?.open)banDialog.close();
  const walletDialog=el('driverTopupDialog');if(walletDialog?.open)walletDialog.close();
  user=u;supervisorPermissions=[];
  el("driverWalletBadge").hidden=true;
@@ -1398,7 +1398,7 @@ async function loadIdentityActivity(){
  if(!user||!isAdminUser)return;
  const manager=user.uid,box=el('identityActivityList');box.textContent='جارٍ تحميل النشاط...';
  try{
- const sources=[['staffActivity','createdAt'],['driverBanEvents','createdAt'],['supervisorActivity','createdAt'],['walletTopups','reviewedAt'],['walletReversals','createdAt'],['walletWithdrawals','reviewedAt'],['driverApplications','reviewedAt']];
+ const sources=[['staffActivity','createdAt'],['driverBanEvents','createdAt'],['supervisorActivity','createdAt'],['walletTopups','reviewedAt'],['walletReversals','createdAt'],['walletDebts','createdAt'],['walletDebtReversals','createdAt'],['walletWithdrawals','reviewedAt'],['driverApplications','reviewedAt']];
  const results=await Promise.all(sources.map(([name,field])=>db.collection(name).orderBy(field,'desc').limit(100).get({source:'server'})));
  if(user?.uid!==manager||!isAdminUser)return;
  const items=[],add=(time,label,uid,name,title)=>items.push({time,label,uid,name,title});
@@ -1409,6 +1409,7 @@ async function loadIdentityActivity(){
  if(name==='driverBanEvents')add(x.createdAt,(x.action==='unban'?'رفع حظر السائق ':'حظر السائق ')+x.driverId+' — '+banDurationLabel(x.days)+' — '+x.reason,x.actorUid,x.actorName,x.actorTitle);
  if(name==='supervisorActivity')add(x.createdAt,(x.action==='support_close'?'إغلاق محادثة ':'رد شكوى ')+x.ticketId+' — '+supportStatusLabel(x),x.actorUid,x.actorName,x.actorTitle||'صفة غير مسجلة');
  if(name==='walletTopups'&&['approved','rejected'].includes(x.status))main(x.reviewedAt,'مراجعة تعبئة '+d.id+' — '+adminStatus(x.status)+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.reviewedBy,x.reviewAuditVersion===1);
+ if(name==='walletDebts'||name==='walletDebtReversals')add(x.createdAt,(name==='walletDebts'?'إضافة مديونية ':'إلغاء مديونية ')+x.driverId+' — '+debtMoney(x.amountMinor)+' — '+x.reason,x.actorUid,x.actorName,x.actorTitle);
  if(name==='walletReversals')main(x.createdAt,'إلغاء تعبئة '+d.id+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.adminId,!!x.adminId);
  if(name==='walletWithdrawals'&&x.reviewedBy&&['reserved','rejected','paid'].includes(x.status)){main(x.reviewedAt,'مراجعة سحب '+d.id+' — '+(x.amountMinor/100).toFixed(2)+' د.ل',x.reviewedBy,true);if(x.status==='paid')main(x.paidAt,'تأكيد صرف سحب '+d.id,x.reviewedBy,true);}
  if(name==='driverApplications'&&['approved','rejected'].includes(x.status))main(x.reviewedAt,'مراجعة طلب سائق '+d.id+' — '+adminStatus(x.status),x.reviewedBy,x.reviewAuditVersion===1);
@@ -1734,15 +1735,117 @@ async function openDriverBan(uid,unban){
  }catch(e){status.textContent='تعذر تنفيذ العملية: '+e.message;submit.disabled=cancel.disabled=false;dialog.oncancel=null;}
  };
 }
+function parseDriverDebtMinor(value){
+ const normalized=String(value).trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace('٫','.');
+ if(!/^\d{1,5}(\.\d{1,2})?$/.test(normalized))return null;
+ const [whole,fraction='']=normalized.split('.'),minor=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+ return minor>0&&minor<=1000000?minor:null;
+}
+function debtMoney(minor){return Number.isSafeInteger(minor)?(minor/100).toFixed(2)+' د.ل':'غير متاح'}
+async function readDriverDebts(uid){
+ const snapshots=await Promise.all(['walletDebts','walletDebtReversals'].map(name=>db.collection(name).where('driverId','==',uid).get({source:'server'})));
+ const reversed=new Map(snapshots[1].docs.map(d=>[d.id,d.data()]));
+ return snapshots[0].docs.map(d=>({id:d.id,...d.data(),reversal:reversed.get(d.id)})).sort((a,b)=>(b.createdAt?.toMillis?.()??0)-(a.createdAt?.toMillis?.()??0));
+}
+async function writeDriverDebt(uid,amount,reason,before,manager,reverseId=null){
+ const current=()=>user?.uid===manager&&isAdminUser&&uid!==manager;
+ if(!current()||!Number.isSafeInteger(amount)||amount<=0||amount>1000000||!Number.isSafeInteger(before)||!reason.trim()||reason.length>500)throw Error('تحقق من المبلغ والسبب والصلاحيات');
+ const account=db.collection('users').doc(uid),original=reverseId?db.collection('walletDebts').doc(reverseId):null;
+ const event=reverseId?db.collection('walletDebtReversals').doc(reverseId):db.collection('walletDebts').doc();
+ const balance=before+(reverseId?amount:-amount);
+ if(!Number.isSafeInteger(balance))throw Error('الرصيد خارج النطاق المسموح');
+ await db.runTransaction(async tx=>{
+  const [a,b,c]=await Promise.all([tx.get(account),tx.get(event),original?tx.get(original):Promise.resolve(null)]);
+  if(!current()||!a.exists||a.data().role!=='driver'||(a.data().walletBalanceMinor??0)!==before)throw Error('تغيّر الرصيد أو الحساب؛ أعد فتح سجل المديونية');
+  if(b.exists)throw Error('هذه العملية مسجلة بالفعل');
+  if(original&&(!c.exists||c.data().driverId!==uid||c.data().amountMinor!==amount))throw Error('تعذر التحقق من المديونية الأصلية');
+  // The authenticated account and both exact balances are verified by Firestore rules.
+  tx.update(account,{walletBalanceMinor:balance,[reverseId?'lastWalletDebtReversalId':'lastWalletDebtId']:event.id});
+  tx.set(event,{driverId:uid,amountMinor:amount,balanceBeforeMinor:before,balanceAfterMinor:balance,reason:reason.trim(),actorUid:manager,actorName:'إدارة جايك',actorTitle:'الإدارة الرئيسية',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+ });
+ return balance;
+}
+async function openDriverDebtDialog(uid){
+ if(!user||!isAdminUser||uid===user.uid)return;
+ const manager=user.uid,existing=el('driverDebtDialog');if(existing?.open)return;existing?.remove();
+ const dialog=document.createElement('dialog');dialog.id='driverDebtDialog';dialog.style.cssText='border:0;border-radius:22px;padding:20px;max-width:calc(100vw - 28px);width:380px;max-height:85vh;overflow:auto;color:#442335;direction:rtl;box-shadow:0 12px 50px #49203844';
+ const node=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
+ const title=node('h3','مديونية السائق'),who=node('p','جارٍ التحقق من الحساب...'),form=node('form'),amount=node('input'),reason=node('textarea'),preview=node('p'),status=node('p'),history=node('div'),buttons=node('div'),close=node('button','إغلاق'),submit=node('button','تأكيد إضافة المديونية');
+ amount.type='text';amount.inputMode='decimal';amount.placeholder='المبلغ بالدينار الليبي';amount.setAttribute('aria-label','المبلغ بالدينار الليبي');amount.required=true;amount.maxLength=10;
+ reason.required=true;reason.maxLength=500;reason.rows=3;reason.placeholder='سبب المديونية (إلزامي)';reason.setAttribute('aria-label','سبب المديونية');
+ close.type='button';close.className='secondary';close.onclick=()=>dialog.close();submit.type='submit';submit.className='admin-reject';submit.disabled=true;buttons.className='admin-actions';buttons.append(close,submit);
+ form.append(node('label','المبلغ بالدينار الليبي (حتى 10,000)'),amount,node('label','سبب المديونية'),reason,preview,buttons,status);
+ dialog.append(title,who,form,node('h4','سجل المديونية'),history);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ let before=null,busy=false;
+ const current=()=>dialog.open&&user?.uid===manager&&isAdminUser;
+ const balanceLabel=()=>{const n=parseDriverDebtMinor(amount.value);preview.textContent=Number.isSafeInteger(before)&&n!==null?'الرصيد بعد الخصم: '+debtMoney(before-n)+(before-n<=-3000?' — لن يستطيع قبول رحلات جديدة':''):'';submit.disabled=busy||!Number.isSafeInteger(before)||n===null||!reason.value.trim();};
+ amount.oninput=reason.oninput=balanceLabel;
+ const setBusy=value=>{busy=value;amount.disabled=reason.disabled=close.disabled=value;dialog.oncancel=value?e=>e.preventDefault():null;history.querySelectorAll('button').forEach(b=>b.disabled=value||!Number.isSafeInteger(before));balanceLabel();};
+ async function refresh(){
+  const [snap,rows]=await Promise.all([db.collection('users').doc(uid).get({source:'server'}),readDriverDebts(uid)]);
+  if(!current())return;
+  if(!snap.exists||snap.data().role!=='driver'||!Number.isSafeInteger(snap.data().walletBalanceMinor??0))throw Error('تعذر التحقق من رصيد حساب السائق');
+  const d=snap.data();before=d.walletBalanceMinor??0;
+  who.textContent=(d.driverName||d.fullName||d.driverPhone||uid)+' — الرصيد الحالي: '+debtMoney(before);
+  history.replaceChildren();
+  if(!rows.length)history.textContent='لا توجد مديونيات إدارية مسجلة.';
+  for(const x of rows){
+   const row=node('article');row.className='admin-record';row.append(node('p',debtMoney(x.amountMinor)+' — '+(x.reversal?'أُلغي':'تم الخصم')),node('p','السبب: '+x.reason),node('small',(x.actorName||'إدارة جايك')+' — '+(x.createdAt?.toDate?.().toLocaleString('ar-LY',{timeZone:'Africa/Tripoli'})||'—')));
+   if(x.reversal)row.append(node('p','سبب الإلغاء: '+x.reversal.reason));
+   else{const cancel=node('button','إلغاء المديونية وإرجاع المبلغ');cancel.type='button';cancel.className='secondary';cancel.disabled=busy;cancel.onclick=async()=>{
+    if(!current()||busy)return;
+    const detail=prompt('سبب إلغاء المديونية (إلزامي)');if(!detail?.trim()||detail.trim().length>500)return;
+    const old=before;if(!Number.isSafeInteger(old)||!confirm('إرجاع '+debtMoney(x.amountMinor)+' إلى المحفظة؟ الرصيد بعد الإلغاء: '+debtMoney(old+x.amountMinor)))return;
+    setBusy(true);status.textContent='جارٍ إلغاء المديونية...';
+    try{await writeDriverDebt(uid,x.amountMinor,detail.trim(),old,manager,x.id);if(current()){status.textContent='تم إلغاء المديونية وإرجاع المبلغ.';before=null;await refresh().catch(()=>{status.textContent='تم الإلغاء بنجاح، لكن تعذر تحديث العرض. أعد فتح السجل.';});void loadAdminDashboard();}}
+    catch(e){if(current()){status.textContent='تعذر الإلغاء: '+e.message;before=null;await refresh().catch(()=>{});}}finally{if(current())setBusy(false);}
+   };row.append(cancel);}
+   history.append(row);
+  }
+  balanceLabel();
+ }
+ form.onsubmit=async e=>{
+  e.preventDefault();const n=parseDriverDebtMinor(amount.value),detail=reason.value.trim(),old=before;
+  if(!current()||busy||n===null||!detail||detail.length>500||!Number.isSafeInteger(old))return;
+  if(!confirm('خصم '+debtMoney(n)+' من رصيد هذا السائق؟ الرصيد بعد الخصم: '+debtMoney(old-n)))return;
+  setBusy(true);status.textContent='جارٍ تسجيل المديونية...';
+  try{await writeDriverDebt(uid,n,detail,old,manager);if(current()){amount.value=reason.value='';status.textContent='تمت إضافة المديونية بنجاح.';before=null;await refresh().catch(()=>{status.textContent='تم تسجيل المديونية بنجاح، لكن تعذر تحديث العرض. أعد فتح السجل.';});void loadAdminDashboard();}}
+  catch(e){if(current()){status.textContent='تعذر إضافة المديونية: '+e.message;before=null;await refresh().catch(()=>{});}}finally{if(current())setBusy(false);}
+ };
+ try{await refresh();}catch(e){if(current())status.textContent='تعذر تحميل المديونية: '+e.message;}
+}
+let driverDebtHistoryCleanup=null;
+function stopDriverDebtHistory(){if(driverDebtHistoryCleanup){driverDebtHistoryCleanup();driverDebtHistoryCleanup=null;}}
+function startDriverDebtHistory(){
+ stopDriverDebtHistory();const uid=user?.uid,dialog=el('driverTopupDialog');
+ if(!uid||!driverWalletAllowed()||!dialog?.open)return;
+ let box=el('driverDebtHistory');if(!box){box=document.createElement('div');box.id='driverDebtHistory';dialog.append(box);}
+ box.textContent='جارٍ تحميل سجل المديونية...';let active=true,rows=[null,null];
+ const current=()=>active&&user?.uid===uid&&driverWalletAllowed()&&dialog.open;
+ const subscriptions=['walletDebts','walletDebtReversals'].map((name,i)=>db.collection(name).where('driverId','==',uid).onSnapshot({includeMetadataChanges:true},snap=>{
+  if(!current()||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)return;
+  rows[i]=snap.docs.map(d=>({id:d.id,...d.data()}));if(rows.some(r=>r===null))return;
+  const reversals=new Map(rows[1].map(x=>[x.id,x]));
+  box.replaceChildren();const heading=document.createElement('h4');heading.textContent='آخر المديونيات الإدارية (20 عملية)';box.append(heading);
+  for(const x of [...rows[0]].sort((a,b)=>(b.createdAt?.toMillis?.()??0)-(a.createdAt?.toMillis?.()??0)).slice(0,20)){
+   const p=document.createElement('p'),rev=reversals.get(x.id);p.textContent=debtMoney(x.amountMinor)+' — '+(rev?'أُلغيت المديونية':'خصم إداري')+' — '+x.reason+(rev?' — سبب الإلغاء: '+rev.reason:'');box.append(p);
+  }
+  if(!rows[0].length){const p=document.createElement('p');p.textContent='لا توجد مديونيات إدارية مسجلة.';box.append(p);}
+ },()=>{if(current())box.textContent='تعذر تحديث سجل المديونية.';}));
+ driverDebtHistoryCleanup=()=>{active=false;subscriptions.forEach(unsubscribe=>unsubscribe());box.replaceChildren();};
+}
+
 function renderAdminUserGroup(items,id){
  const box=el(id);
  if(!items.length){box.innerHTML='<div class="admin-empty">لا يوجد مستخدمون لعرضهم.</div>';return}
  box.innerHTML=items.map(u=>{
  const driver=u.role==='driver',approved=driver&&u.approved===true;
  const banned=driverBanActive(u),banAction=driver&&u.id!==user.uid&&['adminDrivers','adminTrackingDrivers'].includes(id)?'<div class="admin-actions"><button class="'+(banned?'admin-approve':'admin-reject')+'" data-ban-uid="'+escapeHtml(u.id)+'" data-unban="'+(banned?'1':'0')+'">'+(banned?'رفع الحظر':'حظر السائق')+'</button></div>':'';
+ const debtAction=isAdminUser&&driver&&u.id!==user.uid&&['adminDrivers','adminTrackingDrivers'].includes(id)?'<div class="admin-actions"><button class="admin-reject" data-debt-uid="'+escapeHtml(u.id)+'">إضافة مديونية / السجل</button></div>':'';
  const action=id==='adminTrackingDrivers'&&driver&&u.id!==user.uid?'<div class="admin-actions"><button class="'+(approved?'admin-reject':'admin-approve')+'" data-driver-uid="'+escapeHtml(u.id)+'" data-driver-approve="'+(approved?'0':'1')+'">'+(approved?'إيقاف السائق مؤقتاً':'إعادة تفعيل السائق')+'</button><button class="admin-approve" data-driver-details="'+escapeHtml(u.id)+'">المستندات والإحصائيات</button></div>':'';
- return '<article class="admin-record" data-managed-uid="'+escapeHtml(u.id)+'"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.fullName||u.name||'—')+'</p><p><b>السيارة:</b> '+escapeHtml(u.vehicleType||'—')+'</p><p><b>الحالة:</b> '+(driver?(approved?'معتمد':'موقوف مؤقتاً'):'راكب')+'</p>'+(driver?'<p><b>الحظر:</b> '+escapeHtml(driverBanLabel(u))+'</p>'+(banned?'<p><b>السبب:</b> '+escapeHtml(u.driverBanReason||'—')+'</p>':''):'')+'<p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+banAction+action+'<div class="managed-details"></div></article>';
+ return '<article class="admin-record" data-managed-uid="'+escapeHtml(u.id)+'"><p><b>البريد:</b> '+escapeHtml(u.email||'—')+'</p><p><b>الاسم:</b> '+escapeHtml(u.driverName||u.fullName||u.name||'—')+'</p><p><b>السيارة:</b> '+escapeHtml(u.vehicleType||'—')+'</p><p><b>الحالة:</b> '+(driver?(approved?'معتمد':'موقوف مؤقتاً'):'راكب')+'</p>'+(driver?'<p><b>الحظر:</b> '+escapeHtml(driverBanLabel(u))+'</p>'+(banned?'<p><b>السبب:</b> '+escapeHtml(u.driverBanReason||'—')+'</p>':''):'')+'<p><b>رصيد المحفظة:</b> '+(Number(u.walletBalanceMinor||0)/100).toFixed(2)+' د.ل</p>'+banAction+debtAction+action+'<div class="managed-details"></div></article>';
  }).join('');
+ box.querySelectorAll('[data-debt-uid]').forEach(b=>b.addEventListener('click',()=>openDriverDebtDialog(b.dataset.debtUid)));
  box.querySelectorAll('[data-ban-uid]').forEach(b=>b.addEventListener('click',()=>openDriverBan(b.dataset.banUid,b.dataset.unban==='1')));
  box.querySelectorAll('[data-driver-uid]').forEach(b=>b.addEventListener('click',()=>setDriverApproval(b.dataset.driverUid,b.dataset.driverApprove==='1')));
  box.querySelectorAll('[data-driver-details]').forEach(b=>b.addEventListener('click',()=>showManagedDriver(b.dataset.driverDetails)));
@@ -1990,7 +2093,7 @@ function renderDriverWalletBalance(){
  const minor=profile.walletBalanceMinor??0;
  const amount=Number.isSafeInteger(minor)?(minor/100).toFixed(2)+' د.ل':'غير متاح';
  if(wallet)wallet.querySelector('b').textContent=amount;
- const balance=el('driverTopupBalance');if(balance)balance.textContent='الرصيد الحالي: '+amount;
+ const balance=el('driverTopupBalance');if(balance)balance.textContent='الرصيد الحالي: '+amount+(minor<=-3000?' — تم بلوغ حد المديونية؛ اشحن المحفظة لقبول رحلات جديدة':'');
  const sync=el('driverTopupSync');if(sync){sync.hidden=!driverWalletSyncMessage;sync.textContent=driverWalletSyncMessage;}
 }
 function stopDriverWalletSync(){
@@ -2005,6 +2108,7 @@ function startDriverWalletSync(){
  stopDriverWalletSync();const generation=driverWalletSyncGeneration;
  driverWalletSyncUid=uid;driverWalletSyncMessage='جارٍ مزامنة الرصيد مع الخادم...';renderDriverWalletBalance();
  const current=()=>generation===driverWalletSyncGeneration&&user?.uid===uid&&driverWalletAllowed();
+ let previousDebt=null;
  driverWalletUnsubscribe=db.collection('users').doc(uid).onSnapshot({includeMetadataChanges:true},snap=>{
   if(!current())return;
   if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites){driverWalletSyncMessage='بانتظار تأكيد الرصيد من الخادم.';renderDriverWalletBalance();return;}
@@ -2013,6 +2117,9 @@ function startDriverWalletSync(){
   syncDriverBan(data);
   const balance=data.walletBalanceMinor??0;
   if(!Number.isSafeInteger(balance)){driverWalletSyncMessage='تعذر التحقق من قيمة الرصيد.';renderDriverWalletBalance();return;}
+  const debt={added:data.lastWalletDebtId||'',reversed:data.lastWalletDebtReversalId||''};
+  if(previousDebt&&(debt.added!==previousDebt.added||debt.reversed!==previousDebt.reversed))showFerrariNotice('تحديث المحفظة','تم تحديث سجل المديونية الإدارية.');
+  previousDebt=debt;
   profile.walletBalanceMinor=balance;driverWalletSyncMessage='';renderDriverWalletBalance();
  },err=>{
   if(!current())return;
@@ -2021,6 +2128,7 @@ function startDriverWalletSync(){
  });
 }
 function stopDriverTopupHistory(){
+ stopDriverDebtHistory();
  driverTopupHistoryGeneration++;const unsubscribe=driverTopupHistoryUnsubscribe;driverTopupHistoryUnsubscribe=null;if(unsubscribe)unsubscribe();
 }
 function loadDriverTopupHistory(){
@@ -3034,7 +3142,7 @@ function startWalletPoll(){
  }
  tick();
 }
-function openDriverTopup(){if(!driverWalletAllowed())return;startDriverWalletSync();renderDriverWalletBalance();el('driverTopupForm').querySelector('input[value="admin"]').checked=true;refreshDriverTopupMethod();el('driverTopupDialog').showModal();loadDriverTopupHistory();startWalletPoll();}
+function openDriverTopup(){if(!driverWalletAllowed())return;startDriverWalletSync();renderDriverWalletBalance();el('driverTopupForm').querySelector('input[value="admin"]').checked=true;refreshDriverTopupMethod();el('driverTopupDialog').showModal();loadDriverTopupHistory();startDriverDebtHistory();startWalletPoll();}
 el('driverTopupForm').addEventListener('submit',async e=>{e.preventDefault();const uid=user?.uid,amount=Number(el('driverTopupAmount').value),status=el('driverTopupStatus'),btn=e.currentTarget.querySelector('button[type=submit]');if(!uid||profile?.role!=='driver'||profile.approved!==true||isAdminUser||![3000,5000,10000,20000].includes(amount)||btn.disabled)return;const method=selectedDriverTopupMethod();if(method==='onepay_demo'){runOnePayDemo(amount,true);return;}if(method!=='admin')return;btn.disabled=true;try{const existing=await db.collection('walletTopups').where('driverId','==',uid).get({source:'server'});if(existing.docs.some(d=>d.data().status==='pending')){status.textContent='لديك طلب قيد المراجعة بالفعل.';return;}if(user?.uid!==uid)return;await db.collection('walletTopups').add({driverId:uid,driverEmail:user.email||'',amountMinor:amount,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});status.textContent='تم إرسال الطلب إلى الإدارة.';await loadDriverTopupHistory();}catch(err){status.textContent='تعذر إرسال الطلب: '+(err.code||'حاول مجدداً');}finally{btn.disabled=false;}});
 </script><script src="./wallet-withdrawal.js?v=1"></script></body>
 </html>

@@ -145,6 +145,43 @@ service cloud.firestore {
       }
     }
 
+    // Administrative debt and its reversal are immutable, paired wallet operations.
+    function validDriverDebtLedger(data, id, reversal) {
+      let account = /databases/$(database)/documents/users/$(data.driverId);
+      let before = get(account).data.get("walletBalanceMinor", 0);
+      let pointer = reversal ? "lastWalletDebtReversalId" : "lastWalletDebtId";
+      let original = /databases/$(database)/documents/walletDebts/$(id);
+      return data.keys().hasOnly(["driverId","amountMinor","balanceBeforeMinor","balanceAfterMinor","reason","actorUid","actorName","actorTitle","createdAt"])
+        && data.driverId is string && data.driverId != request.auth.uid
+        && get(account).data.role == "driver"
+        && data.amountMinor is int && data.amountMinor > 0 && data.amountMinor <= 1000000
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 500
+        && data.reason.matches('(?s).*[^[:space:]].*')
+        && data.actorUid == request.auth.uid && data.actorName == staffName() && data.actorTitle == staffTitle()
+        && data.createdAt == request.time
+        && before is int && before >= -9007199254740991 && before <= 9007199254740991
+        && data.balanceBeforeMinor == before
+        && data.balanceAfterMinor is int && data.balanceAfterMinor >= -9007199254740991 && data.balanceAfterMinor <= 9007199254740991
+        && data.balanceAfterMinor == before + (reversal ? data.amountMinor : -data.amountMinor)
+        && (!reversal || (exists(original) && get(original).data.driverId == data.driverId
+            && get(original).data.amountMinor == data.amountMinor))
+        && get(account).data.get(pointer, "") != id
+        && getAfter(account).data.get(pointer, "") == id
+        && getAfter(account).data.walletBalanceMinor == data.balanceAfterMinor;
+    }
+
+    match /walletDebts/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if isAdmin() && validDriverDebtLedger(request.resource.data, id, false);
+      allow update, delete: if false;
+    }
+
+    match /walletDebtReversals/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if isAdmin() && validDriverDebtLedger(request.resource.data, id, true);
+      allow update, delete: if false;
+    }
+
     match /users/{userId} {
       allow create: if signedIn()
         && request.auth.uid == userId
@@ -243,6 +280,20 @@ service cloud.firestore {
           && getAfter(path).data.balanceBeforeMinor == resource.data.walletBalanceMinor
           && getAfter(path).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
       }
+      function validAdminDebtChange(pointer, collection) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let id = request.resource.data.get(pointer, "");
+        let ledger = /databases/$(database)/documents/$(collection)/$(id);
+        return isAdmin() && userId != request.auth.uid && resource.data.role == "driver"
+          && id is string && id.size() > 0
+          && changed.hasOnly(["walletBalanceMinor",pointer])
+          && changed.hasAll(["walletBalanceMinor",pointer])
+          && !exists(ledger) && existsAfter(ledger)
+          && getAfter(ledger).data.driverId == userId
+          && getAfter(ledger).data.actorUid == request.auth.uid
+          && getAfter(ledger).data.balanceBeforeMinor == resource.data.get("walletBalanceMinor",0)
+          && getAfter(ledger).data.balanceAfterMinor == request.resource.data.walletBalanceMinor;
+      }
       function validDriverAdminChange() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         return isAdmin()
@@ -268,7 +319,11 @@ service cloud.firestore {
       allow update: if (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["driverAccepting"])
           || request.resource.data.get("driverAccepting",false) != true
           || !driverBanActive(resource.data))
-        && ((isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId","role","approved","lastStaffActionId","driverBanDays","driverBanReason","driverBanStartedAt","lastDriverBanEventId"]))
+        && (request.resource.data.diff(resource.data).affectedKeys().hasAny(["lastWalletDebtId","lastWalletDebtReversalId"])
+        ? (request.resource.data.diff(resource.data).affectedKeys().hasAny(["lastWalletDebtId"])
+            ? validAdminDebtChange("lastWalletDebtId","walletDebts")
+            : validAdminDebtChange("lastWalletDebtReversalId","walletDebtReversals"))
+        : ((isAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["walletBalanceMinor","lastWalletTopupId","lastCommissionRideId","lastWalletWithdrawalId","lastWalletReversalId","role","approved","lastStaffActionId","driverBanDays","driverBanReason","driverBanStartedAt","lastDriverBanEventId"]))
         || validDriverBanChange()
         || validDriverAdminChange()
         || validAdminReversal() || validAdminWithdrawal() || validAdminTopup() || validOwnProfileUpdate() || validCommissionBalanceUpdate()
@@ -277,7 +332,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["fullName"])
           && request.resource.data.fullName is string
           && request.resource.data.fullName.size() >= 2
-          && request.resource.data.fullName.size() <= 80));
+          && request.resource.data.fullName.size() <= 80)));
       allow delete: if isAdmin();
 
       match /ratings/{ratingId} {
