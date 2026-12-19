@@ -9,6 +9,9 @@ const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300]});
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/preflight','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
+const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
 class Fault extends Error { constructor(code,status=400){super(code);this.status=status;} }
 const fail=(code,status)=>{throw new Fault(code,status);};
@@ -25,6 +28,22 @@ function config(e,diagnostic=false){
     e.SANDBOX_FIREBASE_PROJECT===PROD||!e.SANDBOX_SERVICE_ACCOUNT_JSON||
     !UID.test(e.PILOT_DRIVER_UID||'')||!/^09[0-9]{8}$/.test(e.EZONE_TEST_CUSTOMER_PHONE||'')||
     e.APP_ORIGIN!=='https://oohdfgf537-sys.github.io')fail('SANDBOX_DISABLED',503);
+  if(!diagnostic&&(!edgeConfigured(e)||!phoneApproved(e)))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
+}
+// Approximate Cloudflare per-location abuse limiter before upstream calls.
+async function edgeLimit(req,e,path){
+  if(!EDGE_ROUTES.has(path)||req.method!=='POST'||!edgeConfigured(e))return;
+  const ip=req.headers.get('CF-Connecting-IP');
+  if(!ip||ip.length>64)fail('EDGE_IDENTITY_UNAVAILABLE',503);
+  let allowed;
+  try{
+    // Global path bucket plus IP bucket; no secrets, tokens or UIDs in keys.
+    for(const key of ['jayek-payment:path:'+path,'jayek-payment:ip:'+path+':'+ip]){
+      allowed=await e.PAYMENT_EDGE_LIMITER.limit({key});
+      if(allowed?.success!==true)break;
+    }
+  }catch{fail('EDGE_LIMIT_UNAVAILABLE',503);}
+  if(allowed?.success!==true)fail('RATE_LIMITED',429);
 }
 async function requestJSON(url,options={}){
   let r;
@@ -248,14 +267,17 @@ async function preflight(req,e){
   try{const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));await s.get('sandboxWallets',e.PILOT_DRIVER_UID);checks.firebaseSandboxReadable=true;}catch{checks.firebaseSandboxReadable=false;}
   try{checks.testMethodId=await testMethod(api);}catch{checks.testMethodId=null;}
   Object.assign(checks,await lookupSubscription(e));
-  return {success:checks.firebaseSandboxReadable&&positiveId(checks.testMethodId)&&checks.webhookSubscription&&checks.webhookSecretMatches,checks,sandboxEnabled:false,walletCredited:false,diagnosticOnly:true};
+  const success=checks.firebaseSandboxReadable&&positiveId(checks.testMethodId)&&checks.webhookSubscription&&checks.webhookSecretMatches;
+  // success describes connectivity; it does not authorize enabling payments.
+  return {success,checks,activationChecks:{edgeRateLimiterConfigured:edgeConfigured(e),testPhoneApprovalRecorded:phoneApproved(e)},activationConfigReady:success&&edgeConfigured(e)&&phoneApproved(e),sandboxEnabled:false,walletCredited:false,diagnosticOnly:true};
 }
 export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.3-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.4-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
+    await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
     // Read-only pilot eligibility check works with payments disabled.
     if(url.pathname==='/sandbox/status'){

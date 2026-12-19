@@ -119,3 +119,56 @@ These limits protect downstream authenticated operations; configure separate
 Cloudflare edge limits against unauthenticated traffic before activation.
 Run node --test payment-sandbox/*.test.mjs. Keep SANDBOX_ENABLED=false until
 the real pilot status, provider subscription, and deployment checks pass.
+
+## v1.1.4 gated activation and edge protection
+Keep the existing Worker disabled. Do not merge the draft into the public
+app as a way to test the payment backend. The Worker now also requires
+PAYMENT_EDGE_LIMITER and EZONE_TEST_PHONE_APPROVED=true before enabled
+requests can proceed. The phone flag is an operator's documented confirmation,
+not provider verification. Set it only after Ezone Pay confirms the configured
+test phone is allowed; reset it before changing that phone. No phone value
+is exposed by diagnostics. Preflight's activationConfigReady describes
+configuration only, not actual pilot eligibility or a successful settlement.
+The existing successful connection and Webhook checks remain unchanged.
+
+The optional-while-disabled rate limiter uses the official Cloudflare Workers
+Rate Limiting binding (30 calls per 60 seconds, per location; global route
+bucket and per-IP bucket). It runs before Firebase or Ezone upstream calls;
+on failure the request stops. The existing Firestore per-driver atomic limits
+remain the strict authenticated operation caps. The binding is declared in
+wrangler.toml; use a unique namespace in the Cloudflare account. An account
+operator must deploy with current Wrangler, preserving existing dashboard
+variables and secrets (keep_vars=true), or configure the binding via the
+Cloudflare Workers API. Dashboard code-only deployment does not establish
+the binding. Do not print or export credentials. Do not enable access gates
+that prevent the signed provider callback from reaching the Worker.
+Cloudflare docs: https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+
+### Actual pilot identity (read-only, no deployment of app changes needed)
+While signed in as the intended approved driver at the existing official
+JAYEK GitHub Pages app, use the browser console to run the following reviewed
+snippet. It does not print token, UID, phone, balance, or credentials; the
+existing Firebase token only goes to the known JAYEK Worker over HTTPS:
+
+```js
+(async () => {
+ const u = firebase.auth().currentUser;
+ if (!u) return console.log({success:false,error:"LOGIN_REQUIRED"});
+ const r = await fetch("https://jayek-payment.oohdfgf537.workers.dev/sandbox/status", {
+   method:"POST",
+   headers:{Authorization:"Bearer "+await u.getIdToken(),"Content-Type":"application/json"},
+   body:"{}",cache:"no-store",redirect:"error"
+ });
+ const j=await r.json();
+ console.log({httpStatus:r.status,success:j.success===true,driverEligible:j.driverEligible===true,
+   sandboxEnabled:j.sandboxEnabled===true,livePaymentsEnabled:j.livePaymentsEnabled===true,
+   error:j.error||null});
+})().catch(()=>console.log({success:false,error:"STATUS_UNAVAILABLE"}));
+```
+
+Expected: HTTP 200, driverEligible=true, sandboxEnabled=false,
+livePaymentsEnabled=false. A non-pilot, unapproved, or staff account must be
+denied. Never copy a Firebase ID token into the chat. No actual balance or
+payment is touched. Only after the pilot check, provider-approved test phone,
+edge binding verification, and explicit authorization are confirmed should a
+controlled sandbox-only credit test be planned.

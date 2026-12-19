@@ -148,3 +148,23 @@ test('disabled status reads pilot identity only, rejects customers, staff and wr
   const count=calls.length;assert.equal((await worker.fetch(new Request('https://worker.test/sandbox/create',{method:'POST',headers:{Authorization:'Bearer fake.token'},body:'{}'}),env)).status,503);assert.equal(calls.length,count);
  }finally{globalThis.fetch=saved;}
 });
+
+test('edge limits deny before upstream and activation requires binding and approved phone',async()=>{
+ const env={SANDBOX_ENABLED:'false',EZONE_BASE_URL:'https://test.ezonepay.ly',EZONE_API_KEY:'fake',EZONE_WEBHOOK_SECRET:'fake',FIREBASE_WEB_API_KEY:'fake',SANDBOX_FIREBASE_PROJECT:'jayek-payment-sandbox-2026',SANDBOX_SERVICE_ACCOUNT_JSON:'fake',PILOT_DRIVER_UID:uid,EZONE_TEST_CUSTOMER_PHONE:'0900000000',APP_ORIGIN:'https://oohdfgf537-sys.github.io'};
+ const req=(path='/sandbox/status')=>new Request('https://worker.test'+path,{method:'POST',headers:{Authorization:'Bearer fake-token','CF-Connecting-IP':'192.0.2.5'},body:'{}'});
+ const original=globalThis.fetch;let upstream=0;
+ globalThis.fetch=async()=>{upstream++;throw Error('unexpected upstream');};
+ try{
+  let calls=[];
+  const binding={limit:async o=>{calls.push(o.key);return {success:calls.length===1};}};
+  let r=await worker.fetch(req(),{...env,PAYMENT_EDGE_LIMITER:binding});
+  assert.equal(r.status,429);assert.equal(upstream,0);assert.equal(calls.length,2);assert.ok(calls.every(k=>!k.includes('fake-token')&&!k.includes(uid)));
+  r=await worker.fetch(req(),{...env,PAYMENT_EDGE_LIMITER:{limit:async()=>{throw Error('fake failure');}}});
+  assert.equal(r.status,503);assert.equal(upstream,0);
+  const enabled={...env,SANDBOX_ENABLED:'true'};
+  for(const e of [enabled,{...enabled,EZONE_TEST_PHONE_APPROVED:'true'},{...enabled,PAYMENT_EDGE_LIMITER:{limit:async()=>({success:true})}}]){
+   r=await worker.fetch(req('/sandbox/create'),e);assert.equal(r.status,503);assert.equal((await r.json()).error,'ACTIVATION_REQUIREMENTS_MISSING');
+  }
+  assert.equal(upstream,0);
+ }finally{globalThis.fetch=original;}
+});
