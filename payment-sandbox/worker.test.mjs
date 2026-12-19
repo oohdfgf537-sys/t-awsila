@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -102,4 +102,49 @@ test('subscription diagnostics verify each documented case without returning key
  }
  const out=await subscriptionChecks(async()=>{throw new Error('fake upstream failure');},secret);
  assert.equal(out.webhookLookupResult,'unavailable');assert.equal(out.webhookLookupStatus,null);
+});
+
+test('rate counters are atomic under concurrent submissions and reset by minute/day',async()=>{
+ const s=memory(),start=Date.UTC(2026,11,19);
+ const r=await Promise.allSettled(Array.from({length:10},()=>consumeRate(s,uid,'create',start)));
+ assert.equal(r.filter(x=>x.status==='fulfilled').length,1);
+ for(let m=1;m<5;m++)await consumeRate(s,uid,'create',start+m*60000);
+ await assert.rejects(consumeRate(s,uid,'create',start+5*60000),/RATE_LIMITED/);
+ await consumeRate(s,uid,'create',start+86400000);
+ await consumeRate(s,other,'create',start);
+ for(let i=0;i<6;i++)await consumeRate(s,uid,'verify',start);
+ await assert.rejects(consumeRate(s,uid,'verify',start),/RATE_LIMITED/);
+ assert.equal([...s.docs.keys()].every(k=>k.startsWith('sandboxRateLimits/')),true);
+});
+test('subscription enum serialization and empty list are diagnosed without leaking data',async()=>{
+ const url='https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone',secret='fake-value';
+ for(const event of ['Paid','2',2]){
+  const r=await subscriptionChecks(async()=>({status:200,data:[{event,url,isActive:true,secretKey:secret}]}),secret);
+  assert.equal(r.webhookSubscription,true);assert.equal(r.webhookSecretMatches,true);assert.equal(r.webhookSubscriptionCount,1);
+ }
+ const r=await subscriptionChecks(async()=>({status:200,data:[]}),secret);
+ assert.equal(r.webhookSubscriptionCount,0);assert.equal(r.webhookLookupResult,'paid-subscription-not-found');assert.equal(r.webhookSecretMatches,false);
+});
+test('disabled status reads pilot identity only, rejects customers, staff and wrong UID',async()=>{
+ const env={SANDBOX_ENABLED:'false',EZONE_BASE_URL:'https://test.ezonepay.ly',EZONE_API_KEY:'fake',EZONE_WEBHOOK_SECRET:'fake',FIREBASE_WEB_API_KEY:'fake',SANDBOX_FIREBASE_PROJECT:'jayek-payment-sandbox-2026',SANDBOX_SERVICE_ACCOUNT_JSON:'fake',PILOT_DRIVER_UID:uid,EZONE_TEST_CUSTOMER_PHONE:'0900000000',APP_ORIGIN:'https://oohdfgf537-sys.github.io'};
+ const saved=globalThis.fetch;let identity=uid,role='driver',approved=true,staff=false,disabled=false,calls=[];
+ globalThis.fetch=async(url,opt)=>{
+  calls.push([url,opt.method||'GET']);
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({users:[{localId:identity,disabled}]});
+  assert.match(url,/^https:\/\/firestore.googleapis.com\/v1\/projects\/tawsila-53870\/databases\/\(default\)\/documents\//);
+  assert.equal(opt.method,undefined);
+  assert.ok(!url.includes('walletBalance'));
+  if(url.includes('/users/'))return Response.json({fields:{role:{stringValue:role},approved:{booleanValue:approved}}});
+  if(url.includes('/admins/'))return Response.json({}, {status:staff?200:404});
+  throw Error('Unexpected endpoint');
+ };
+ const req=(auth='Bearer fake.token')=>worker.fetch(new Request('https://worker.test/sandbox/status',{method:'POST',headers:{Authorization:auth,Origin:env.APP_ORIGIN}}),env);
+ try{
+  let r=await req();assert.equal(r.status,200);assert.deepEqual(await r.json(),{success:true,driverEligible:true,sandboxEnabled:false,walletCredited:false,environment:'sandbox',livePaymentsEnabled:false});
+  approved=false;assert.equal((await req()).status,403);approved=true;role='customer';assert.equal((await req()).status,403);
+  role='driver';staff=true;assert.equal((await req()).status,403);staff=false;identity=other;assert.equal((await req()).status,401);
+  identity=uid;disabled=true;assert.equal((await req()).status,401);disabled=false;
+  assert.equal((await req('')).status,401);
+  const count=calls.length;assert.equal((await worker.fetch(new Request('https://worker.test/sandbox/create',{method:'POST',headers:{Authorization:'Bearer fake.token'},body:'{}'}),env)).status,503);assert.equal(calls.length,count);
+ }finally{globalThis.fetch=saved;}
 });

@@ -8,6 +8,7 @@ const TEST_METHOD_NAME = 'ون باي - تجريبي';
 const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
+const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300]});
 const enc = new TextEncoder();
 class Fault extends Error { constructor(code,status=400){super(code);this.status=status;} }
 const fail=(code,status)=>{throw new Fault(code,status);};
@@ -41,7 +42,7 @@ async function driver(req,e){
   if(a.status!==200||!UID.test(uid||'')||u.disabled||uid!==e.PILOT_DRIVER_UID)fail('UNAUTHORIZED',401);
   // Existing rules validate the Firebase ID token and custom sign-in provider.
   const base=GOOGLE+'projects/'+PROD+'/databases/(default)/documents/';
-  const [p,staff]=await Promise.all([requestJSON(base+'users/'+uid,{headers:bearer(token)}),requestJSON(base+'admins/'+uid,{headers:bearer(token)})]);
+  const [p,staff]=await Promise.all([requestJSON(base+'users/'+uid+'?mask.fieldPaths=role&mask.fieldPaths=approved',{headers:bearer(token)}),requestJSON(base+'admins/'+uid+'?mask.fieldPaths=role',{headers:bearer(token)})]);
   if(p.status!==200||p.data?.fields?.role?.stringValue!=='driver'||p.data?.fields?.approved?.booleanValue!==true||staff.status!==404)fail('DRIVER_NOT_ELIGIBLE',403);
   return uid;
 }
@@ -66,7 +67,7 @@ export function storeFor(project,token,send=requestJSON){
   if(!/^jayek-payment-sandbox-[a-z0-9-]+$/.test(project)||project===PROD)fail('SANDBOX_CONFIG_INVALID',503);
   const root='projects/'+project+'/databases/(default)/documents';
   const path=(c,id)=>{
-    if(!['sandboxOrders','sandboxWallets','sandboxReceipts'].includes(c)||!/^[A-Za-z0-9-]+$/.test(id))fail('INVALID_STORAGE_PATH',500);
+    if(!['sandboxOrders','sandboxWallets','sandboxReceipts','sandboxRateLimits'].includes(c)||!/^[A-Za-z0-9-]+$/.test(id))fail('INVALID_STORAGE_PATH',500);
     return root+'/'+c+'/'+id;
   };
   async function get(c,id){
@@ -83,6 +84,21 @@ export function storeFor(project,token,send=requestJSON){
     fail('SANDBOX_STORAGE_UNAVAILABLE',503);
   }
   return {get,write,commit};
+}
+// Atomic per-driver fixed UTC minute/day counters in the isolated sandbox.
+export async function consumeRate(s,uid,action,now=Date.now()){
+  if(!UID.test(uid)||!Object.hasOwn(RATE_LIMITS,action))fail('INVALID_RATE_SCOPE',500);
+  const [minuteLimit,dayLimit]=RATE_LIMITS[action],minute=Math.floor(now/60000),day=Math.floor(now/86400000);
+  const key=uid+'-'+action;
+  for(let i=0;i<5;i++){
+    const old=await s.get('sandboxRateLimits',key),d=old?.data;
+    if(d&&(![d.minute,d.day,d.minuteCount,d.dayCount].every(Number.isSafeInteger)||
+      d.minuteCount<0||d.dayCount<0||d.minute>minute||d.day>day))fail('INVALID_RATE_STATE',503);
+    const mc=d?.minute===minute?d.minuteCount:0,dc=d?.day===day?d.dayCount:0;
+    if(mc>=minuteLimit||dc>=dayLimit)fail('RATE_LIMITED',429);
+    if(await s.commit([s.write('sandboxRateLimits',key,{minute,day,minuteCount:mc+1,dayCount:dc+1},old)]))return;
+  }
+  fail('RETRY_REQUIRED',503);
 }
 function provider(e){
   return async(path,body)=>{
@@ -186,7 +202,7 @@ async function sameSecret(a,b){
 // Read only: distinguish provider access/shape failures from missing subscription
 // and unavailable/mismatched secret. Never return subscription contents.
 export async function subscriptionChecks(send,secret){
-  const result={webhookSubscription:false,webhookSecretMatches:false,webhookLookupStatus:null,webhookLookupResult:'unavailable',webhookSecretStatus:'not-checked'};
+  const result={webhookSubscription:false,webhookSecretMatches:false,webhookLookupStatus:null,webhookLookupResult:'unavailable',webhookSecretStatus:'not-checked',webhookSubscriptionCount:null,webhookEventFormats:null};
   try{
     const r=await send();
     result.webhookLookupStatus=r.status;
@@ -198,7 +214,16 @@ export async function subscriptionChecks(send,secret){
       if(Object.hasOwn(row,camel)&&Object.hasOwn(row,pascal)&&row[camel]!==row[pascal])return undefined;
       return row[camel]??row[pascal];
     };
-    const paid=r.data.filter(x=>x&&typeof x==='object'&&field(x,'event','Event')===2);
+    const paidEnum=v=>v===2||v==='2'||v==='Paid';
+    const eventFormat={numericPaid:0,stringPaid:0,namedPaid:0,other:0};
+    result.webhookSubscriptionCount=r.data.length;
+    for(const row of r.data){
+      const v=row&&typeof row==='object'?field(row,'event','Event'):undefined;
+      eventFormat[v===2?'numericPaid':v==='2'?'stringPaid':v==='Paid'?'namedPaid':'other']++;
+    }
+    result.webhookEventFormats=eventFormat;
+    const paid=r.data.filter(x=>x&&typeof x==='object'&&paidEnum(field(x,'event','Event')));
+
     if(paid.length!==1){result.webhookLookupResult=paid.length?'ambiguous-subscription':'paid-subscription-not-found';return result;}
     const row=paid[0];
     if(field(row,'isActive','IsActive')!==true){result.webhookLookupResult='subscription-not-active';return result;}
@@ -212,6 +237,9 @@ export async function subscriptionChecks(send,secret){
   }catch{}
   return result;
 }
+const lookupSubscription=e=>subscriptionChecks(()=>requestJSON(EZONE+'/Webhook/subscriptions',{
+  headers:{'X-API-Key':e.EZONE_API_KEY,Accept:'application/json'}
+}),e.EZONE_WEBHOOK_SECRET);
 async function preflight(req,e){
   if(!e.PAYMENT_TEST_SECRET||e.PAYMENT_TEST_SECRET.length<32||!await sameSecret(req.headers.get('X-Test-Secret'),e.PAYMENT_TEST_SECRET))fail('UNAUTHORIZED',401);
   config(e,true);
@@ -219,18 +247,25 @@ async function preflight(req,e){
   const checks={};
   try{const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));await s.get('sandboxWallets',e.PILOT_DRIVER_UID);checks.firebaseSandboxReadable=true;}catch{checks.firebaseSandboxReadable=false;}
   try{checks.testMethodId=await testMethod(api);}catch{checks.testMethodId=null;}
-  Object.assign(checks,await subscriptionChecks(()=>requestJSON(EZONE+'/Webhook/subscriptions',{
-    headers:{'X-API-Key':e.EZONE_API_KEY,Accept:'application/json'}
-  }),e.EZONE_WEBHOOK_SECRET));
+  Object.assign(checks,await lookupSubscription(e));
   return {success:checks.firebaseSandboxReadable&&positiveId(checks.testMethodId)&&checks.webhookSubscription&&checks.webhookSecretMatches,checks,sandboxEnabled:false,walletCredited:false,diagnosticOnly:true};
 }
 export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.2-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.3-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'});
   try{
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
+    // Read-only pilot eligibility check works with payments disabled.
+    if(url.pathname==='/sandbox/status'){
+      if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
+      config(e,e.SANDBOX_ENABLED==='false');
+      if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+      if(req.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+      await driver(req,e);
+      return reply({success:true,driverEligible:true,sandboxEnabled:e.SANDBOX_ENABLED==='true',walletCredited:false});
+    }
     // Disabled webhook mode checks only signature. No network or wallet operations.
     if(req.method==='POST'&&url.pathname==='/webhook/ezone'&&e.SANDBOX_ENABLED==='false'){
       if(e.EZONE_BASE_URL!==EZONE||!e.EZONE_WEBHOOK_SECRET)fail('SANDBOX_DISABLED',503);
@@ -261,7 +296,15 @@ export default {async fetch(req,e){
     let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
     if(!input||typeof input!=='object'||Array.isArray(input))fail('INVALID_JSON');
     const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
-    if(url.pathname==='/sandbox/create')return reply({success:true,...await createOrder(uid,input.amountMinor,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE)});
+    const action=url.pathname.split('/').pop();
+    if(action==='create'&&!AMOUNTS.has(input.amountMinor))fail('INVALID_AMOUNT');
+    if(action==='verify'&&!ORDER.test(input.orderId||''))fail('INVALID_ORDER');
+    await consumeRate(s,uid,action);
+    if(action==='create'){
+      const webhook=await lookupSubscription(e);
+      if(!webhook.webhookSubscription||!webhook.webhookSecretMatches)fail('WEBHOOK_NOT_READY',503);
+      return reply({success:true,...await createOrder(uid,input.amountMinor,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE)});
+    }
     if(url.pathname==='/sandbox/verify')return reply({success:true,...await settle(input.orderId,uid,null,s,provider(e))});
     const w=await s.get('sandboxWallets',uid);
     return reply({success:true,balanceMinor:w?.data.balanceMinor??0,currency:'LYD'});

@@ -91,3 +91,31 @@ that the Worker verified a signed Paid notification while disabled; no payload,
 secret, headers, personal data, or balance is logged by this code. Do not
 enable if subscription lookup or actual signature verification is unresolved.
 No actual provider or Firebase write is exercised by the unit tests.
+
+## v1.1.3 eligibility and rate limits (disabled rollout)
+The preflight response adds a subscription count and counts of numeric 2,
+string "2", named "Paid", and other event formats without returning rows,
+URLs or secrets. An empty or unrecognized list is NOT success. If it remains
+empty, ask Ezone Pay whether the API key and dashboard merchant/environment
+are the same and whether the key can list the Paid subscription; do not
+replace subscriptions or rotate keys merely to make the check pass.
+Signed dummy delivery proves the endpoint and signature at delivery time;
+it does not prove the subscription list. Creation now refuses new orders
+unless the subscription and secret comparison succeed.
+
+POST /sandbox/status with a valid pilot Firebase ID token is read-only,
+including while SANDBOX_ENABLED=false. It verifies the allowlisted driver,
+approved role, and absence of a staff document using existing production
+rules, projecting only role/approval fields. It does not access balances.
+The UI displays the isolated disabled pilot only to the approved account,
+does not restore stored payment links while disabled, and never writes
+production wallet data. It remains in the draft branch.
+
+Authenticated enabled requests use atomic per-pilot sandboxRateLimits
+documents: create 1/minute and 5/day; verify 6/minute and 120/day; balance
+15/minute and 300/day (fixed UTC windows). Counters are tested in memory;
+actual Firestore write capability is not exercised while disabled.
+These limits protect downstream authenticated operations; configure separate
+Cloudflare edge limits against unauthenticated traffic before activation.
+Run node --test payment-sandbox/*.test.mjs. Keep SANDBOX_ENABLED=false until
+the real pilot status, provider subscription, and deployment checks pass.
