@@ -15,6 +15,25 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "admin";
     }
 
+    match /adminNotices/{noticeId} {
+      allow read: if isAdmin() || (signedIn() && (
+        resource.data.audience == "all"
+        || resource.data.audience == "uid:" + request.auth.uid
+        || (resource.data.audience == "drivers" && approvedDriver())
+        || (resource.data.audience == "customers" && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "customer")));
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(["audience","title","body","actorUid","actorName","createdAt"])
+        && request.resource.data.keys().hasOnly(["audience","title","body","actorUid","actorName","createdAt"])
+        && request.resource.data.audience is string
+        && (request.resource.data.audience in ["all","drivers","customers"] || request.resource.data.audience.matches("^uid:ferrari-phone-[a-f0-9]{64}$"))
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 100
+        && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 1000
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName == staffName()
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     function supervisorCan(task) {
       return signedIn()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
