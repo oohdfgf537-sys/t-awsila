@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const html=readFileSync(new URL('../payment-pilot-check.html',import.meta.url),'utf8');
+const code=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+function setup(response){
+ const result={dataset:{},textContent:''},button={disabled:true,addEventListener(_,f){this.click=f;}};
+ const user={uid:'pilot',getIdToken:async()=> 'test-token'},requests=[];
+ let observer;
+ const auth={currentUser:null,onAuthStateChanged(f){observer=f;}};
+ vm.runInNewContext(code,{firebase:{auth:()=>auth},document:{getElementById:(id)=>id==='check'?button:result},AbortSignal,fetch:async(url,opt)=>{requests.push({url,opt});return response();}});
+ return {button,result,requests,login(u=user){auth.currentUser=u;observer(u);},user};
+}
+const ok=()=>Response.json({success:true,driverEligible:true,environment:'sandbox',sandboxEnabled:false,livePaymentsEnabled:false,walletCredited:false});
+test('read-only button uses current Firebase session, no token or balance display',async()=>{
+ const t=setup(ok);t.login(null);assert.equal(t.button.disabled,true);await t.button.click();assert.equal(t.requests.length,0);
+ t.login();await t.button.click();assert.equal(t.result.dataset.state,'success');assert.match(t.result.textContent,/لم يتغير الرصيد/);
+ assert.equal(t.requests.length,1);assert.equal(t.requests[0].url,'https://jayek-payment.oohdfgf537.workers.dev/sandbox/status');
+ assert.equal(t.requests[0].opt.method,'POST');assert.equal(t.requests[0].opt.body,'{}');assert.equal(t.requests[0].opt.headers.Authorization,'Bearer test-token');assert.ok(!t.result.textContent.includes('test-token'));
+});
+test('unauthorized or enabled status never shows positive result',async()=>{
+ for(const response of [()=>Response.json({error:'UNAUTHORIZED'},{status:401}),()=>Response.json({success:true,driverEligible:true,environment:'sandbox',sandboxEnabled:true,livePaymentsEnabled:false,walletCredited:false})]){
+  const t=setup(response);t.login();await t.button.click();assert.equal(t.result.dataset.state,'error');
+ }
+});
+test('stale reply after account change is ignored',async()=>{
+ let resolve;const t=setup(()=>new Promise(r=>{resolve=r;}));t.login();
+ const pending=t.button.click();await new Promise(setImmediate);t.login(null);resolve(ok());await pending;assert.equal(t.button.disabled,true);assert.equal(t.result.dataset.state,'neutral');
+});

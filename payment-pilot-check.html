@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>جايك | فحص الدفع التجريبي</title>
+<style>body{margin:0;background:#f7f8fa;color:#20252c;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px;box-sizing:border-box}main{box-sizing:border-box;width:min(100%,440px);background:white;border:1px solid #e6e8eb;border-radius:22px;padding:26px;box-shadow:0 10px 40px #0000000c}h1{font-size:23px;margin:0 0 12px}p{line-height:1.7}button{width:100%;border:0;border-radius:13px;background:#222e37;color:white;padding:14px;font:inherit;font-weight:bold;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}#result{background:#f2f4f6;padding:14px;border-radius:10px;min-height:58px}#result[data-state=success]{background:#e7f6eb;color:#166534}#result[data-state=error]{background:#fff1f2;color:#991b1b}a{color:#384b60;text-decoration:none;display:inline-block;margin-top:8px}</style>
+</head><body><main><h1>فحص جاهزية الدفع التجريبي</h1><p>تحقق من صلاحية حساب السائق المحدد. لا يتم إنشاء دفعة أو قراءة أو تعديل أي رصيد.</p><button id="check" disabled>فحص جاهزية الدفع التجريبي</button><p id="result" role="status" aria-live="polite">جارٍ التحقق من جلسة جايك...</p><a href="./">العودة إلى جايك</a></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>const firebaseConfig={
+ apiKey:"AIzaSyDE_wyCpcoDStuUyNud9PiUPwezS83Xr00",
+ authDomain:"tawsila-53870.firebaseapp.com",
+ projectId:"tawsila-53870",
+ storageBucket:"tawsila-53870.firebasestorage.app",
+ messagingSenderId:"200480445099",
+ appId:"1:200480445099:web:2be93d9778ba54c84b1dee"
+};
+firebase.initializeApp(firebaseConfig);
+</script><script>(() => {
+  const button=document.getElementById('check'),result=document.getElementById('result');
+  const endpoint='https://jayek-payment.oohdfgf537.workers.dev/sandbox/status';
+  let current=null,sequence=0,busy=false;
+  const show=(text,state='neutral')=>{result.textContent=text;result.dataset.state=state;};
+  function reset(user){sequence++;current=user||null;busy=false;button.disabled=!current;show(current?'اضغط لفحص صلاحية حسابك عبر الخادم.':'يجب تسجيل الدخول إلى جايك أولاً.');}
+  const auth=firebase.auth();
+  auth.onAuthStateChanged(reset,()=>reset(null));
+  button.addEventListener('click',async()=>{
+    if(!current||busy)return;
+    const user=current,attempt=++sequence;
+    busy=true;button.disabled=true;show('جارٍ فحص الحساب...');
+    const valid=()=>attempt===sequence&&auth.currentUser?.uid===user.uid;
+    try{
+      const token=await user.getIdToken();
+      if(!valid())return;
+      const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
+      const j=await response.json();
+      if(!valid())return;
+      if(response.ok&&j.success===true&&j.driverEligible===true&&j.environment==='sandbox'&&j.sandboxEnabled===false&&j.livePaymentsEnabled===false&&j.walletCredited===false){
+        show('نجح الفحص: السائق معتمد للاختبار. الشحن التجريبي والحقيقي معطلان. لم يتغير الرصيد.','success');
+      }else if(response.status===401||response.status===403){
+        show('الحساب غير مصرح له بالاختبار. تأكد من تسجيل الدخول بحساب السائق المحدد.','error');
+      }else if(response.status===429){
+        show('وصلت إلى حد الفحص. حاول لاحقاً.','error');
+      }else{
+        show('لم ينجح التحقق الآمن. أبقِ الشحن معطلاً. (HTTP '+response.status+')','error');
+      }
+    }catch{if(valid())show('تعذر الاتصال بخدمة الفحص. حاول مجدداً.','error');}
+    finally{if(valid()){busy=false;button.disabled=false;}}
+  });
+})();
+</script></body></html>
