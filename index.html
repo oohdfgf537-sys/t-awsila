@@ -1475,7 +1475,7 @@ async function loadAdminRevenue(){
  const uid=user.uid;
  box.textContent='جارٍ تحميل السجلات المالية...';
  try{
-  const [ledger,accounts]=await Promise.all([db.collection('commissionTransactions').get({source:'server'}),db.collection('users').get({source:'server'})]);
+  const [ledger,accounts,charges,reversals]=await Promise.all(['commissionTransactions','users','walletDebts','walletDebtReversals'].map(name=>db.collection(name).get({source:'server'})));
   if(!user||user.uid!==uid||!isAdminUser)return;
   const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Tripoli',year:'numeric',month:'2-digit',day:'2-digit'});
   const day=d=>{const p=Object.fromEntries(fmt.formatToParts(d).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
@@ -1491,8 +1491,12 @@ async function loadAdminRevenue(){
   }
   const names=new Map();
   accounts.forEach(d=>{const x=d.data();names.set(d.id,x.driverName||x.name||x.email||d.id);const n=x.walletBalanceMinor||0;if(!Number.isSafeInteger(n))throw new Error('رصيد غير صالح');credit+=Math.max(0,n);debt+=Math.max(0,-n)});
-  const cards=[['عمولات اليوم',daily],['عمولات الشهر',monthly],['إجمالي العمولات المسجلة',total],['أرصدة المحافظ الموجبة',credit],['مستحقات على الحسابات',debt],['العمولات المسددة تقديرياً',Math.max(0,total-debt)]];
-  box.innerHTML='<div class="admin-task-grid">'+cards.map(([label,n])=>'<div class="admin-task"><small>'+label+'</small><strong>'+money(n)+'</strong></div>').join('')+'</div><p class="msg">حسب توقيت ليبيا. العمولات المسجلة ليست بالضرورة نقداً محصلاً. المسدد تقديرياً = إجمالي العمولات ناقص الأرصدة السالبة. أرصدة المحافظ ليست إيراداً.</p>'+(unknown?'<p>سجلات بلا تاريخ: '+unknown+'</p>':'')+'<h3>آخر 100 عمولة من '+rows.length+'</h3>'+rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).slice(0,100).map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(names.get(x.driverId)||x.driverId||'—')+'</p><p><b>الرحلة:</b> '+escapeHtml(x.rideId||'—')+'</p><p><b>العمولة:</b> '+money(x.commissionMinor)+'</p><p><b>التاريخ:</b> '+escapeHtml(adminDate(x.createdAt))+'</p></article>').join('');
+  let added=0,reversed=0,netDaily=0,netMonthly=0;
+  const debtRows=[];
+  for(const [snap,sign] of [[charges,1],[reversals,-1]])for(const d of snap.docs){const x=d.data(),n=x.amountMinor;if(!Number.isSafeInteger(n)||n<=0)throw Error('سجل مديونية غير صالح');if(sign===1)added+=n;else reversed+=n;if(x.createdAt?.toDate){const k=day(x.createdAt.toDate());if(k===today)netDaily+=sign*n;if(k.slice(0,7)===month)netMonthly+=sign*n;}debtRows.push({...x,sign});}
+  const net=added-reversed;
+  const cards=[['إيرادات اليوم المسجلة',daily+netDaily],['إيرادات الشهر المسجلة',monthly+netMonthly],['إجمالي الإيرادات المسجلة',total+net],['المديونيات الإدارية المضافة',added],['المديونيات الملغاة',reversed],['صافي المديونيات الإدارية',net],['عمولات اليوم',daily],['عمولات الشهر',monthly],['إجمالي العمولات المسجلة',total],['أرصدة المحافظ الموجبة',credit],['مستحقات على الحسابات',debt],['الإيرادات المسواة بالمحفظة تقديرياً',Math.max(0,total+net-debt)]];
+  box.innerHTML='<div class="admin-task-grid">'+cards.map(([label,n])=>'<div class="admin-task"><small>'+label+'</small><strong>'+money(n)+'</strong></div>').join('')+'</div><p class="msg">حسب توقيت ليبيا. الإيرادات المسجلة = العمولات + المديونيات الإدارية - إلغاؤها. التسوية تقديرية وليست تحصيلاً نقدياً مؤكداً؛ لا يمكن فصل تحصيل الدين عن العمولة من الرصيد المشترك. شحن المحافظ ليس إيراداً إضافياً.</p>'+(unknown?'<p>سجلات بلا تاريخ: '+unknown+'</p>':'')+'<h3>آخر 100 عملية مديونية من '+debtRows.length+'</h3>'+debtRows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).slice(0,100).map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(names.get(x.driverId)||x.driverId||'—')+'</p><p><b>العملية:</b> '+(x.sign===1?'إضافة مديونية':'إلغاء مديونية')+' — '+money(x.amountMinor)+'</p><p><b>السبب:</b> '+escapeHtml(x.reason||'—')+'</p><p><b>التاريخ:</b> '+escapeHtml(adminDate(x.createdAt))+'</p></article>').join('')+'<h3>آخر 100 عمولة من '+rows.length+'</h3>'+rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).slice(0,100).map(x=>'<article class="admin-record"><p><b>السائق:</b> '+escapeHtml(names.get(x.driverId)||x.driverId||'—')+'</p><p><b>الرحلة:</b> '+escapeHtml(x.rideId||'—')+'</p><p><b>العمولة:</b> '+money(x.commissionMinor)+'</p><p><b>التاريخ:</b> '+escapeHtml(adminDate(x.createdAt))+'</p></article>').join('');
  }catch(e){box.textContent='تعذر تحميل الإيرادات: '+e.message;}
 }
 let adminAlertStops=[],adminAlertUid=null,adminAlertCounts=[0,0,0],adminToastTimer=null;
