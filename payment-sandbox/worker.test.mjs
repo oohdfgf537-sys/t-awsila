@@ -168,3 +168,27 @@ test('edge limits deny before upstream and activation requires binding and appro
   assert.equal(upstream,0);
  }finally{globalThis.fetch=original;}
 });
+
+test('pilot diagnostic distinguishes restricted key, rejected token, Firestore and staff without raw data',async()=>{
+ const env={SANDBOX_ENABLED:'false',EZONE_BASE_URL:'https://test.ezonepay.ly',EZONE_API_KEY:'fake',EZONE_WEBHOOK_SECRET:'fake',FIREBASE_WEB_API_KEY:'fake',SANDBOX_FIREBASE_PROJECT:'jayek-payment-sandbox-2026',SANDBOX_SERVICE_ACCOUNT_JSON:'fake',PILOT_DRIVER_UID:uid,EZONE_TEST_CUSTOMER_PHONE:'0900000000',APP_ORIGIN:'https://oohdfgf537-sys.github.io'};
+ const original=globalThis.fetch;
+ let identity=()=>Response.json({users:[{localId:uid}]}),profileStatus=200,staffStatus=404;
+ globalThis.fetch=async(url,opt)=>{
+  if(url.startsWith('https://identitytoolkit.googleapis.com/'))return identity();
+  assert.equal(opt.method,undefined);
+  if(url.includes('/users/'))return Response.json({fields:{role:{stringValue:'driver'},approved:{booleanValue:true}}},{status:profileStatus});
+  if(url.includes('/admins/'))return Response.json({},{status:staffStatus});
+  throw Error('unexpected request');
+ };
+ const run=()=>worker.fetch(new Request('https://worker.test/sandbox/status',{method:'POST',headers:{Authorization:'Bearer fake.token'}}),env);
+ async function expect(status,code){const r=await run(),j=await r.json();assert.equal(r.status,status);assert.equal(j.error,code);assert.equal(j.livePaymentsEnabled,false);assert.ok(!JSON.stringify(j).includes(uid));assert.ok(!JSON.stringify(j).includes('sensitive text'));}
+ try{
+  identity=()=>Response.json({error:{message:'sensitive text',details:[{reason:'API_KEY_HTTP_REFERRER_BLOCKED'}]}},{status:403});await expect(503,'AUTH_KEY_CONFIGURATION');
+  identity=()=>Response.json({error:{message:'INVALID_ID_TOKEN'}},{status:400});await expect(401,'AUTH_TOKEN_REJECTED');
+  identity=()=>Response.json({users:[{localId:other}]});await expect(401,'PILOT_UID_MISMATCH');
+  identity=()=>Response.json({users:[{localId:uid}]});
+  profileStatus=403;await expect(403,'DRIVER_PROFILE_READ_FAILED');profileStatus=404;await expect(403,'DRIVER_PROFILE_NOT_FOUND');profileStatus=200;
+  staffStatus=403;await expect(403,'STAFF_CHECK_FAILED');staffStatus=200;await expect(403,'STAFF_ACCOUNT_PRESENT');staffStatus=404;
+  assert.equal((await run()).status,200);
+ }finally{globalThis.fetch=original;}
+});

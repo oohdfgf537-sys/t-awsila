@@ -28,3 +28,10 @@ test('stale reply after account change is ignored',async()=>{
  let resolve;const t=setup(()=>new Promise(r=>{resolve=r;}));t.login();
  const pending=t.button.click();await new Promise(setImmediate);t.login(null);resolve(ok());await pending;assert.equal(t.button.disabled,true);assert.equal(t.result.dataset.state,'neutral');
 });
+test('pilot diagnostic shows only allowlisted code and refreshes login token',async()=>{
+ let refresh=false;
+ const t=setup(()=>Response.json({error:'AUTH_KEY_CONFIGURATION',debug:'private-google-error'},{status:503}));
+ t.login({uid:'pilot',getIdToken:async force=>{refresh=force;return 'test-token';}});
+ await t.button.click();assert.equal(refresh,true);assert.match(t.result.textContent,/AUTH_KEY_CONFIGURATION/);assert.ok(!t.result.textContent.includes('private-google-error'));
+ const x=setup(()=>Response.json({error:'secret-token-or-raw-error'},{status:401}));x.login();await x.button.click();assert.match(x.result.textContent,/STATUS_REJECTED/);assert.ok(!x.result.textContent.includes('secret-token-or-raw-error'));
+});

@@ -45,24 +45,49 @@ async function edgeLimit(req,e,path){
   }catch{fail('EDGE_LIMIT_UNAVAILABLE',503);}
   if(allowed?.success!==true)fail('RATE_LIMITED',429);
 }
-async function requestJSON(url,options={}){
+// Only canonical error categories may leave the Worker; never raw Google payloads.
+async function requestJSON(url,options={},identityDiagnostic=false){
   let r;
   try{r=await fetch(url,{...options,redirect:'manual',signal:AbortSignal.timeout(12000)});}catch{fail('UPSTREAM_UNAVAILABLE',502);}
-  if(!r.ok) return {status:r.status,data:null};
+  if(!r.ok){
+    let identityError=null;
+    if(identityDiagnostic){
+      try{
+        const j=await r.json(),err=j?.error;
+        const message=typeof err?.message==='string'?err.message.split(' : ')[0]:'';
+        const reasons=Array.isArray(err?.details)?err.details.map(d=>d?.reason):[];
+        if(['INVALID_ID_TOKEN','TOKEN_EXPIRED','USER_NOT_FOUND','USER_DISABLED'].includes(message))identityError='AUTH_TOKEN_REJECTED';
+        else if(['API_KEY_INVALID','API_KEY_HTTP_REFERRER_BLOCKED','API_KEY_SERVICE_BLOCKED','API_KEY_IP_ADDRESS_BLOCKED','SERVICE_DISABLED','PROJECT_NOT_FOUND','CONFIGURATION_NOT_FOUND'].some(x=>message===x||reasons.includes(x)))identityError='AUTH_KEY_CONFIGURATION';
+      }catch{}
+    }
+    return {status:r.status,data:null,identityError};
+  }
   try{return {status:r.status,data:await r.json()};}catch{fail('INVALID_UPSTREAM_RESPONSE',502);}
 }
 function bearer(token){return {Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json'};}
-async function driver(req,e){
+async function driver(req,e,diagnostic=false){
+  // Keep payment route errors generic; only status checks return fixed step codes.
+  const reject=(detail,code,status)=>fail(diagnostic?detail:code,status);
   const m=/^Bearer ([A-Za-z0-9._-]+)$/.exec(req.headers.get('Authorization')||'');
-  if(!m||m[1].length>8192)fail('UNAUTHORIZED',401);
+  if(!m||m[1].length>8192)reject('AUTH_TOKEN_MISSING','UNAUTHORIZED',401);
   const token=m[1];
-  const a=await requestJSON('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(e.FIREBASE_WEB_API_KEY),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})});
+  const a=await requestJSON('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(e.FIREBASE_WEB_API_KEY),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})},diagnostic);
+  if(a.status!==200){
+    if(diagnostic&&a.identityError==='AUTH_KEY_CONFIGURATION')fail('AUTH_KEY_CONFIGURATION',503);
+    if(diagnostic&&[403,429,500,502,503,504].includes(a.status)&&a.identityError!=='AUTH_TOKEN_REJECTED')fail('AUTH_LOOKUP_UNAVAILABLE',503);
+    reject(a.identityError||'AUTH_LOOKUP_REJECTED','UNAUTHORIZED',401);
+  }
   const u=a.data?.users?.[0],uid=u?.localId;
-  if(a.status!==200||!UID.test(uid||'')||u.disabled||uid!==e.PILOT_DRIVER_UID)fail('UNAUTHORIZED',401);
+  if(!Array.isArray(a.data?.users)||a.data.users.length!==1||!UID.test(uid||''))reject('AUTH_ACCOUNT_INVALID','UNAUTHORIZED',401);
+  if(u.disabled)reject('AUTH_ACCOUNT_DISABLED','UNAUTHORIZED',401);
+  if(uid!==e.PILOT_DRIVER_UID)reject('PILOT_UID_MISMATCH','UNAUTHORIZED',401);
   // Existing rules validate the Firebase ID token and custom sign-in provider.
+  // Keep the same user credential and field masks; no admin/service account fallback.
   const base=GOOGLE+'projects/'+PROD+'/databases/(default)/documents/';
   const [p,staff]=await Promise.all([requestJSON(base+'users/'+uid+'?mask.fieldPaths=role&mask.fieldPaths=approved',{headers:bearer(token)}),requestJSON(base+'admins/'+uid+'?mask.fieldPaths=role',{headers:bearer(token)})]);
-  if(p.status!==200||p.data?.fields?.role?.stringValue!=='driver'||p.data?.fields?.approved?.booleanValue!==true||staff.status!==404)fail('DRIVER_NOT_ELIGIBLE',403);
+  if(p.status!==200)reject(p.status===404?'DRIVER_PROFILE_NOT_FOUND':'DRIVER_PROFILE_READ_FAILED','DRIVER_NOT_ELIGIBLE',403);
+  if(p.data?.fields?.role?.stringValue!=='driver'||p.data?.fields?.approved?.booleanValue!==true)reject('DRIVER_PROFILE_NOT_APPROVED','DRIVER_NOT_ELIGIBLE',403);
+  if(staff.status!==404)reject(staff.status===200?'STAFF_ACCOUNT_PRESENT':'STAFF_CHECK_FAILED','DRIVER_NOT_ELIGIBLE',403);
   return uid;
 }
 async function oauth(e){
@@ -275,7 +300,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.4-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.5-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -285,7 +310,7 @@ export default {async fetch(req,e){
       config(e,e.SANDBOX_ENABLED==='false');
       if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
       if(req.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
-      await driver(req,e);
+      await driver(req,e,true);
       return reply({success:true,driverEligible:true,sandboxEnabled:e.SANDBOX_ENABLED==='true',walletCredited:false});
     }
     // Disabled webhook mode checks only signature. No network or wallet operations.

@@ -172,3 +172,18 @@ denied. Never copy a Firebase ID token into the chat. No actual balance or
 payment is touched. Only after the pilot check, provider-approved test phone,
 edge binding verification, and explicit authorization are confirmed should a
 controlled sandbox-only credit test be planned.
+
+## v1.1.5 pilot eligibility diagnostics
+The read-only status page forces a current Firebase ID token and displays a
+fixed, non-sensitive error code. The Worker distinguishes rejected tokens,
+API key restrictions, UID mismatch, approval/profile read failure, staff
+presence, and staff read failure. It does not return upstream error bodies,
+tokens, UID, personal data or balances. Production Firestore rules remain
+unchanged. A missing staff document must return 404; permission denied is
+NOT proof of absence. No service-account fallback or rule weakening is used.
+If AUTH_KEY_CONFIGURATION appears, verify the server's Firebase Web API key
+and intended Identity Toolkit permissions with the owner; do not spoof a
+referrer or remove restrictions globally. If DRIVER_PROFILE_READ_FAILED or
+STAFF_CHECK_FAILED appears, review the deployed (not just repository) rules
+and token provider. The actual failure must be observed after deployment;
+the diagnostic changes and token refresh alone do not establish the cause.
