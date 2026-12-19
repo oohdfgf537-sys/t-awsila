@@ -52,3 +52,22 @@ Firestore atomic commit uses create-only receipt and document version
 preconditions. Amounts use integer minor units (100 per LYD), and only a
 single paid transaction of the exact amount and currency is accepted.
 No client-supplied UID, amount or receipt is trusted during settlement.
+
+## v1.1.1 disabled preflight
+Keep SANDBOX_ENABLED=false. Use the existing PAYMENT_TEST_SECRET (minimum
+32 characters) in the X-Test-Secret header of POST /sandbox/preflight.
+It only reads the pilot's sandbox wallet document and Ezone test configuration;
+no wallet credit, order creation, or production write occurs. The response
+contains boolean checks and the sandbox method ID, never credentials. A false
+subscription-secret comparison may indicate the provider masks the secret or
+denies subscription lookup; do not enable until independently verified.
+A correctly signed Ezone dummy Paid webhook with a non-JAYEK-SBX reference
+returns diagnosticOnly=true, walletCredited=false while disabled. A real
+JAYEK-SBX order event remains blocked in disabled mode.
+The Worker discovers the unique online method named "ون باي - تجريبي",
+passes its ID in IncludedPaymentMethods, and requires the link detail to list
+only that method; settlement also requires its exact name. If the live
+sandbox API returns a different schema or method name, fail closed and review
+with the provider. Do not relax the constraint or switch to a live base URL.
+The configured Firebase project must be exactly jayek-payment-sandbox-2026;
+the application origin must be https://oohdfgf537-sys.github.io.
