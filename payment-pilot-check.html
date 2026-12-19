@@ -27,15 +27,35 @@ firebase.initializeApp(firebaseConfig);
     busy=true;button.disabled=true;show('جارٍ فحص الحساب...');
     const valid=()=>attempt===sequence&&auth.currentUser?.uid===user.uid;
     try{
-      const token=await user.getIdToken();
+      const token=await user.getIdToken(true);
       if(!valid())return;
       const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
       const j=await response.json();
       if(!valid())return;
       if(response.ok&&j.success===true&&j.driverEligible===true&&j.environment==='sandbox'&&j.sandboxEnabled===false&&j.livePaymentsEnabled===false&&j.walletCredited===false){
         show('نجح الفحص: السائق معتمد للاختبار. الشحن التجريبي والحقيقي معطلان. لم يتغير الرصيد.','success');
-      }else if(response.status===401||response.status===403){
-        show('الحساب غير مصرح له بالاختبار. تأكد من تسجيل الدخول بحساب السائق المحدد.','error');
+      }else if([401,403,503].includes(response.status)){
+        const labels={
+          AUTH_TOKEN_MISSING:'رمز الجلسة غير متاح.',
+          AUTH_TOKEN_REJECTED:'رفض Firebase رمز الدخول.',
+          AUTH_LOOKUP_REJECTED:'رفض Firebase فحص الحساب.',
+          AUTH_LOOKUP_UNAVAILABLE:'خدمة التحقق من الحساب غير متاحة.',
+          AUTH_KEY_CONFIGURATION:'إعداد مفتاح Firebase على الخادم يحتاج مراجعة.',
+          AUTH_ACCOUNT_INVALID:'لم يتأكد الخادم من هوية الحساب.',
+          AUTH_ACCOUNT_DISABLED:'الحساب معطل في Firebase.',
+          PILOT_UID_MISMATCH:'معرّف الجلسة لا يطابق السائق المحدد.',
+          DRIVER_PROFILE_NOT_FOUND:'مستند السائق غير موجود.',
+          DRIVER_PROFILE_READ_FAILED:'تعذرت قراءة مستند السائق وفق قواعد Firebase.',
+          DRIVER_PROFILE_NOT_APPROVED:'لم يجتز المستند شرط السائق المعتمد.',
+          STAFF_ACCOUNT_PRESENT:'هناك مستند إدارة مرتبط بالحساب.',
+          STAFF_CHECK_FAILED:'لم يتأكد الخادم من عدم وجود مستند إدارة.',
+          UNAUTHORIZED:'لم يجتز الحساب فحص الهوية.',
+          DRIVER_NOT_ELIGIBLE:'لم يجتز الحساب فحص صلاحيات السائق.',
+          SANDBOX_DISABLED:'إعدادات الاختبار غير مكتملة.',
+          ACTIVATION_REQUIREMENTS_MISSING:'شروط تفعيل الاختبار غير مكتملة.'
+        };
+        const code=Object.hasOwn(labels,j?.error)?j.error:'STATUS_REJECTED';
+        show((labels[code]||'لم ينجح التحقق الآمن.')+' ('+response.status+' / '+code+')','error');
       }else if(response.status===429){
         show('وصلت إلى حد الفحص. حاول لاحقاً.','error');
       }else{
