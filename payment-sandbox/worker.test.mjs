@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,recoverOrder,expiryCheck} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -17,7 +17,7 @@ async function setup(){
   const s=memory();let order,link,transactions=[];
   const api=async(path,b)=>{
     if(path==='/LookUp/paymentMethods')return [{id:7,name:'ون باي - تجريبي',isOnline:true},{id:8,name:'ون باي',isOnline:true}];
-    if(b){assert.equal(b.MaxUsageCount,1);assert.deepEqual(b.IncludedPaymentMethods,[7]);assert.equal(b.Currency,'LYD');assert.equal(b.IsUniqueOrderReference,true);order=b;link={id:26976,orderReference:b.OrderReference,amount:b.Amount,currency:'LYD',paymentMethods:[{id:7,name:'ون باي - تجريبي'}],link:'https://dlink.ezonepay.ly/abc'};return link;}
+    if(b){assert.equal(b.MaxUsageCount,1);assert.deepEqual(b.IncludedPaymentMethods,[7]);assert.equal(b.Currency,'LYD');assert.equal(b.IsUniqueOrderReference,true);order=b;link={id:26976,orderReference:b.OrderReference,amount:b.Amount,currency:'LYD',paymentMethods:[{id:7,name:'ون باي - تجريبي'}],maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:b.ExpiresAt,link:'https://dlink.ezonepay.ly/abc'};return link;}
     if(path.includes('/transactions'))return {items:transactions,hasNext:false,totalItems:transactions.length};
     return link;
   };
@@ -191,4 +191,51 @@ test('pilot diagnostic distinguishes restricted key, rejected token, Firestore a
   staffStatus=403;await expect(403,'STAFF_CHECK_FAILED');staffStatus=200;await expect(403,'STAFF_ACCOUNT_PRESENT');staffStatus=404;
   assert.equal((await run()).status,200);
  }finally{globalThis.fetch=original;}
+});
+
+
+test('expiry comparison accepts equivalent explicit offset and exact UTC wall clock but rejects invented offset',()=>{
+ const ms=Date.parse('2026-12-20T23:39:15Z');
+ assert.equal(expiryCheck('2026-12-21T01:39:15+02:00',ms),'explicit-offset-match');
+ assert.equal(expiryCheck('2026-12-20 23:39:15',ms),'utc-wall-clock-match');
+ assert.equal(expiryCheck('2026-12-21 01:39:15',ms),'ambiguous-zone');
+ assert.equal(expiryCheck('2026-12-20T21:39:15Z',ms),'mismatch');
+ assert.equal(expiryCheck(null,ms),'missing');
+});
+test('provider creates link but detail check fails: save candidate, retry blocked server-side, recovery uses GET only',async()=>{
+ const s=memory();let link,posts=0,failDetail=true;const calls=[];
+ const api=async(path,b)=>{
+  calls.push([path,!!b]);
+  if(path==='/LookUp/paymentMethods')return [{id:103,name:'ون باي - تجريبي',isOnline:true}];
+  if(b){posts++;link={id:99,orderReference:b.OrderReference,amount:b.Amount,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:[{id:103}],maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:b.ExpiresAt};return link;}
+  if(path==='/payment-link/99')return failDetail?{...link,paymentMethods:null}:link;
+  throw Error('unexpected route');
+ };
+ await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true),/TEST_METHOD_UNVERIFIED/);
+ const id=link.orderReference,old=await s.get('sandboxOrders',id);assert.equal(old.data.status,'creating');assert.equal(old.data.providerLinkId,99);assert.equal(old.data.link,undefined);
+ await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true),/ORDER_CONFLICT/);assert.equal(posts,1);
+ const before=s.docs.size,diag=await auditOrder(id,uid,s,api,99);
+ assert.equal(diag.checks.methodRestricted,false);assert.equal(diag.recoverable,false);assert.equal(diag.walletCredited,false);assert.equal(s.docs.size,before);assert.deepEqual(await s.get('sandboxOrders',id),old);
+ assert.equal(JSON.stringify(diag).includes('https://dlink'),false);
+ failDetail=false;
+ await assert.rejects(recoverOrder(id,other,s,api,99),/ORDER_NOT_FOUND/);
+ await assert.rejects(recoverOrder(id,uid,s,api,98),/PROVIDER_LINK_MISMATCH/);
+ const result=await recoverOrder(id,uid,s,api,99);assert.equal(result.status,'pending');assert.equal(result.orderId,id);assert.equal(posts,1);
+ assert.equal((await s.get('sandboxOrders',id)).data.status,'pending');
+ assert.equal((await recoverOrder(id,uid,s,api,99)).orderId,id);
+ assert.equal(await s.get('sandboxWallets',uid),null);
+});
+test('legacy creating without candidate: list exact order reference; expired or ambiguous/mismatched detail never opens link',async()=>{
+ const s=memory(),id='JAYEK-SBX-'+'b'.repeat(32),now=Date.now(),o={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'creating',createdAt:now,expiresAt:now+3600000};
+ await s.commit([s.write('sandboxOrders',id,o,null)]);
+ let rows=[{id:89,orderReference:id}],detail={id:89,orderReference:id,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:[{id:103,name:'ون باي - تجريبي'}],maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:new Date(o.expiresAt).toISOString()};
+ const api=async(path,b)=>{assert.equal(b,undefined);if(path.includes('/list?'))return {items:rows,hasNext:false,pageNumber:1};if(path==='/LookUp/paymentMethods')return [{id:103,name:'ون باي - تجريبي',isOnline:true}];if(path==='/payment-link/89')return detail;throw Error('unexpected');};
+ const before=await s.get('sandboxOrders',id);
+ assert.equal((await auditOrder(id,uid,s,api,undefined,o.expiresAt+1)).recoverable,false);
+ assert.deepEqual(await recoverOrder(id,uid,s,api,undefined,o.expiresAt+1),{status:'expired',orderId:id});
+ for(const change of [{amount:31},{currency:'USD'},{orderReference:'other'},{paymentMethods:[{id:103},{id:104}]},{paymentMethods:[{id:103,name:'ون باي'}]},{maxUsageCount:'2'},{currentUsageCount:1},{expiresAt:'2026-01-01 00:00:00'},{isEnabled:false}]){
+  const old=detail;detail={...old,...change};await assert.rejects(recoverOrder(id,uid,s,api),/RECOVERY_LINK_UNVERIFIED/);detail=old;
+ }
+ rows.push({id:90,orderReference:id});await assert.rejects(auditOrder(id,uid,s,api),/PROVIDER_LINK_NOT_UNIQUE/);
+ assert.deepEqual(await s.get('sandboxOrders',id),before);assert.equal(await s.get('sandboxWallets',uid),null);
 });

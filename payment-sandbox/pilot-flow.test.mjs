@@ -9,7 +9,7 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
   const uid='ferrari-phone-'+'c'.repeat(64),project='jayek-payment-sandbox-2026';
   const key=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}}).privateKey;
   const secret='mock-webhook-secret',testSecret='mock-preflight-secret-'.repeat(2);
-  const enabled={SANDBOX_ENABLED:'true',EZONE_BASE_URL:'https://test.ezonepay.ly',EZONE_API_KEY:'mock-provider-key',EZONE_WEBHOOK_SECRET:secret,
+  const enabled={SANDBOX_ENABLED:'true',SANDBOX_NEW_PILOT_APPROVED:'true',EZONE_BASE_URL:'https://test.ezonepay.ly',EZONE_API_KEY:'mock-provider-key',EZONE_WEBHOOK_SECRET:secret,
     PAYMENT_TEST_SECRET:testSecret,FIREBASE_WEB_API_KEY:'mock-firebase-key',SANDBOX_FIREBASE_PROJECT:project,
     SANDBOX_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:project,client_email:'mock@'+project+'.iam.gserviceaccount.com',private_key:key}),
     PILOT_DRIVER_UID:uid,EZONE_TEST_CUSTOMER_PHONE:'0900000000',EZONE_TEST_PHONE_APPROVED:'true',APP_ORIGIN:'https://oohdfgf537-sys.github.io',
@@ -56,7 +56,7 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
       if(u.pathname==='/payment-link/new'){
         assert.equal(method,'POST');const b=JSON.parse(opt.body);
         assert.equal(b.Amount,30);assert.equal(b.Currency,'LYD');assert.deepEqual(b.IncludedPaymentMethods,[103]);assert.equal(b.MaxUsageCount,1);assert.equal(b.Customer.PhoneNumber,'0900000000');
-        newLinks++;link={id:10,orderReference:b.OrderReference,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:[{id:103,name:'ون باي - تجريبي'}]};return Response.json(link);
+        newLinks++;link={id:10,orderReference:b.OrderReference,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:[{id:103,name:'ون باي - تجريبي'}],maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:b.ExpiresAt};return Response.json(link);
       }
       if(u.pathname==='/payment-link/10')return Response.json(link);
       if(u.pathname==='/payment-link/10/transactions')return Response.json({items:paid,totalItems:paid.length,hasNext:false});
@@ -73,12 +73,14 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.equal(pre.activationChecks.edgeRateLimiterConfigured,true);assert.equal(docs.size,0);
     const ready=await run('/sandbox/preflight',{}, {...disabled,EZONE_TEST_PHONE_APPROVED:'true'},{'X-Test-Secret':testSecret});assert.equal(ready.activationConfigReady,true);assert.equal(ready.sandboxEnabled,false);
     assert.equal((await run('/sandbox/status',{},disabled)).driverEligible,true);
+    assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,SANDBOX_NEW_PILOT_APPROVED:'false'})).error,'ORDER_RECONCILIATION_REQUIRED');
     for(const path of ['/sandbox/create','/sandbox/verify','/sandbox/balance'])assert.equal((await run(path,{amountMinor:3000},disabled)).http,503);
     assert.equal(newLinks,0);assert.equal(docs.size,0);
     assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,EZONE_TEST_PHONE_APPROVED:'false'})).error,'ACTIVATION_REQUIREMENTS_MISSING');
     // Only this in-memory test fixture enables the route. No deployed flags are touched.
     assert.equal((await run('/sandbox/balance')).balanceMinor,0);
     const order=await run('/sandbox/create',{amountMinor:3000});assert.equal(order.http,200);assert.equal(order.amountMinor,3000);assert.equal(newLinks,1);
+    const audit=await run('/sandbox/audit-order',{orderId:order.orderId},disabled,{'X-Test-Secret':testSecret});assert.equal(audit.diagnosticOnly,true);assert.equal(audit.checks.methodRestricted,true);assert.equal(audit.walletCredited,false);assert.equal(newLinks,1);
     assert.equal((await run('/sandbox/create',{amountMinor:3000})).http,429);assert.equal(newLinks,1);
     assert.equal((await run('/sandbox/verify',{orderId:order.orderId})).status,'pending');
     paid=[{id:11,amount:30,currency:'LYD',paymentType:'Online',paymentMethodName:'ون باي - تجريبي',paidAt:new Date().toISOString()}];
@@ -100,3 +102,4 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.deepEqual(unexpected,[]);
   }finally{globalThis.fetch=original;}
 });
+

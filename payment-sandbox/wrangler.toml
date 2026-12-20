@@ -4,6 +4,8 @@ compatibility_date = "2026-12-01"
 keep_vars = true
 [vars]
 SANDBOX_ENABLED = "false"
+SANDBOX_NEW_PILOT_APPROVED = "false"
+# In dashboard set SANDBOX_RECOVERY_ORDER_ID to the legacy reference before activation.
 EZONE_TEST_PHONE_APPROVED = "false"
 EZONE_BASE_URL = "https://test.ezonepay.ly"
 # Configure these in the dashboard after creating a separate sandbox project:
@@ -16,3 +18,4 @@ EZONE_BASE_URL = "https://test.ezonepay.ly"
 name = "PAYMENT_EDGE_LIMITER"
 namespace_id = "580103"
 simple = { limit = 30, period = 60 }
+
