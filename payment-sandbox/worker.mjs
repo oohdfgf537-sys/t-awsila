@@ -9,7 +9,7 @@ const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300]});
-const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/preflight','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/preflight','/sandbox/audit-26982','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
 const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
 const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
@@ -284,8 +284,42 @@ export async function subscriptionChecks(send,secret){
 const lookupSubscription=e=>subscriptionChecks(()=>requestJSON(EZONE+'/Webhook/subscriptions',{
   headers:{'X-API-Key':e.EZONE_API_KEY,Accept:'application/json'}
 }),e.EZONE_WEBHOOK_SECRET);
-async function preflight(req,e){
+async function requireTestSecret(req,e){
   if(!e.PAYMENT_TEST_SECRET||e.PAYMENT_TEST_SECRET.length<32||!await sameSecret(req.headers.get('X-Test-Secret'),e.PAYMENT_TEST_SECRET))fail('UNAUTHORIZED',401);
+}
+// Checkout accepts the national number without trunk zero. Compare both
+// representations without guessing an outbound API format or disclosing a phone.
+export function comparablePhone(value){
+  if(typeof value!=='string')return null;
+  if(/^09[0-9]{8}$/.test(value))return value.slice(1);
+  if(/^9[0-9]{8}$/.test(value))return value;
+  if(/^\+2189[0-9]{8}$/.test(value))return value.slice(4);
+  return null;
+}
+async function audit26982(req,e){
+  await requireTestSecret(req,e);
+  config(e,true);
+  if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
+  // Fixed historical dashboard link only. No caller-selected ID, OAuth,
+  // Firestore reads/writes, payment creation or settlement are possible here.
+  const api=provider(e),id=26982,expected=3000;
+  const [link,page,methodId]=await Promise.all([
+    api('/payment-link/'+id),api('/payment-link/'+id+'/transactions?PageNumber=1&PageSize=10'),testMethod(api)
+  ]);
+  const linkMatches=link?.id===id&&money(link.amount)===expected&&link.currency==='LYD';
+  const methodRestricted=methodId===103&&restrictedLink(link,methodId);
+  const onePaid=Array.isArray(page?.items)&&page.items.length===1&&page.totalItems===1&&page.hasNext===false;
+  const t=onePaid?page.items[0]:null;
+  const paymentVerified=linkMatches&&onePaid&&positiveId(t?.id)&&money(t.amount)===expected&&t.currency==='LYD'&&
+    String(t.paymentType).toLowerCase()==='online'&&t.paymentMethodName===TEST_METHOD_NAME&&Number.isFinite(Date.parse(t.paidAt));
+  const expectedPhone=comparablePhone(e.EZONE_TEST_CUSTOMER_PHONE),actualPhone=comparablePhone(t?.customerPhoneNumber);
+  const phoneMatches=!!expectedPhone&&!!actualPhone&&expectedPhone===actualPhone;
+  return {success:paymentVerified&&methodRestricted&&phoneMatches,paymentLinkId:id,expectedAmountMinor:expected,currency:'LYD',
+    paymentVerified,methodRestricted,onePaid,phoneMatches,phoneAvailable:!!actualPhone,
+    testPhoneApprovalRecorded:phoneApproved(e),walletCreditEligible:false,walletCredited:false,sandboxEnabled:false,diagnosticOnly:true};
+}
+async function preflight(req,e){
+  await requireTestSecret(req,e);
   config(e,true);
   const api=provider(e);
   const checks={};
@@ -300,10 +334,11 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.5-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.6-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
+    if(req.method==='POST'&&url.pathname==='/sandbox/audit-26982')return reply(await audit26982(req,e));
     // Read-only pilot eligibility check works with payments disabled.
     if(url.pathname==='/sandbox/status'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
