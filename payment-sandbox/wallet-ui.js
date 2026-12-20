@@ -25,6 +25,10 @@
         <small>الرصيد في المحاكاة فقط</small>
         <div data-sim-balance aria-live="polite" style="font-size:1.8em;font-weight:bold">0.00 د.ل</div>
       </div>
+      <h3 style="font-size:1em;margin:12px 0 4px">طرق الدفع</h3>
+      <p style="font-size:.85em;margin:0 0 8px">شعارات رسمية للعرض فقط — جميع طرق الدفع معطلة.</p>
+      <div data-methods style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px"></div>
+      <p data-method-message aria-live="polite" style="font-size:.85em"></p>
       <label>قيمة المحاكاة <select data-sim-amount style="width:100%;margin:8px 0;padding:10px"><option value="3000">30 د.ل</option><option value="5000">50 د.ل</option><option value="10000">100 د.ل</option><option value="20000">200 د.ل</option></select></label>
       <div style="display:grid;gap:8px">
         <button class="btn" type="button" data-sim-start>إنشاء طلب وهمي</button>
@@ -57,6 +61,29 @@
     simConfirm.disabled=!simAllowed||!simPending;
     simReplay.disabled=!simAllowed||!simLast||!!simPending;
   }
+  function clearCatalog(){q('[data-methods]').textContent='';q('[data-method-message]').textContent='';}
+  async function loadCatalog(g,expected){
+    clearCatalog();q('[data-method-message]').textContent='جارٍ تحميل طرق الدفع...';
+    try{
+      const r=await call('methods',{},expected);
+      if(g!==generation||!canSimulate())return;
+      if(r.displayOnly!==true||r.sandboxEnabled!==false||r.walletCredited!==false||!Array.isArray(r.methods)||r.methods.length>100)throw Error('catalog');
+      for(const item of r.methods){
+        if(item?.displayOnly!==true||typeof item.name!=='string'||!item.name.trim()||item.name.length>100)continue;
+        const tile=document.createElement('div');tile.style.cssText='border:1px solid #e3dce1;border-radius:12px;padding:10px;text-align:center;display:grid;gap:6px;justify-items:center;align-content:center';
+        try{
+          const u=new URL(item.logoUrl);
+          if(u.origin==='https://cdn.ezone.ly'&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/assets\/icons\/payment\/[A-Za-z0-9._-]+\.(?:webp|png|jpe?g|svg)$/i.test(u.pathname)){
+            const img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy';img.style.cssText='width:72px;height:42px;object-fit:contain';img.onerror=()=>{img.hidden=true;};img.src=u.href;tile.append(img);
+          }
+        }catch{}
+        const name=document.createElement('span');name.textContent=item.name;name.style.fontSize='.85em';tile.append(name);
+        const note=document.createElement('small');note.textContent='غير متاحة للدفع';note.style.color='#777';tile.append(note);
+        q('[data-methods]').append(tile);
+      }
+      q('[data-method-message]').textContent=r.methods.length?'':'لا توجد طرق متاحة للعرض.';
+    }catch{if(g===generation&&canSimulate())q('[data-method-message]').textContent='تعذر تحميل الشعارات الرسمية. يمكنك متابعة المحاكاة.';}
+  }
   function clearSimulation(){simPending=null;simLast=null;simSequence=0;simLedger=new Map();simStatus.textContent='';renderSimulation();}
   const canSimulate=()=>simAllowed&&active()&&!enabled;
   simStart.onclick=()=>{
@@ -83,7 +110,7 @@
 
   const storageKey=()=> 'jayek-sandbox-order:'+uid;
   function setBusy(v){busy=v;create.disabled=v||!enabled||!!order;verify.disabled=v||!enabled;q('select').disabled=v||!enabled;}
-  function reset(){generation++;uid=null;order=null;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();}
+  function reset(){generation++;uid=null;order=null;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();}
   async function call(path,data={},expected=session()?.uid){
     const current=session();if(!current||current.uid!==expected)throw Error('تغير الحساب');
     const token=await current.getIdToken();
@@ -112,7 +139,7 @@
       enabled=r.driverEligible===true&&r.sandboxEnabled===true;
       if(!enabled){
         status.textContent='الشحن التجريبي معطّل حالياً حتى اكتمال التحقق.';
-        if(r.driverEligible===true&&r.sandboxEnabled===false){simAllowed=true;sim.hidden=false;renderSimulation();}
+        if(r.driverEligible===true&&r.sandboxEnabled===false){simAllowed=true;sim.hidden=false;renderSimulation();await loadCatalog(g,uid);}
         return;
       }
       real.hidden=false;restore();await balance();
@@ -120,7 +147,7 @@
     finally{if(g===generation)setBusy(false);}
   };
   q('[data-close]').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{generation++;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearSimulation();setBusy(false);});
+  dialog.addEventListener('close',()=>{generation++;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();setBusy(false);});
   create.onclick=async()=>{
     if(!active()||!enabled||busy||order)return;
     const g=generation;setBusy(true);status.textContent='جارٍ إنشاء الرابط...';

@@ -9,7 +9,7 @@ const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300]});
-const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/preflight','/sandbox/audit-26982','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
 const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
 const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
@@ -157,6 +157,25 @@ export async function testMethod(api){
   const found=rows.filter(x=>x?.name===TEST_METHOD_NAME&&x.isOnline===true&&positiveId(x.id));
   if(found.length!==1)fail('TEST_METHOD_UNVERIFIED',503);
   return found[0].id;
+}
+// Display-only provider catalog. Never returns a checkout link or enables a method.
+export function displayLogo(value){
+  if(typeof value!=='string'||value.length>512)return null;
+  try{
+    const u=new URL(value);
+    return u.origin==='https://cdn.ezone.ly'&&!u.username&&!u.password&&!u.search&&!u.hash&&
+      /^\/assets\/icons\/payment\/[A-Za-z0-9._-]+\.(?:webp|png|jpe?g|svg)$/i.test(u.pathname)?u.href:null;
+  }catch{return null;}
+}
+export function displayMethods(rows){
+  if(!Array.isArray(rows)||rows.length>100)fail('INVALID_METHOD_CATALOG',502);
+  const result=[],seen=new Set();
+  for(const row of rows){
+    if(row?.isOnline!==true||!positiveId(row.id)||typeof row.name!=='string'||!row.name.trim()||row.name.length>100||seen.has(row.id))continue;
+    seen.add(row.id);
+    result.push({id:row.id,name:row.name.trim(),logoUrl:displayLogo(row.logoUrl??row.paymentMethodLogo),displayOnly:true});
+  }
+  return result;
 }
 function restrictedLink(link,methodId){
   return Array.isArray(link?.paymentMethods)&&link.paymentMethods.length===1&&
@@ -368,11 +387,21 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.8-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.9-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
     if(req.method==='POST'&&url.pathname==='/sandbox/audit-26982')return reply(await audit26982(req,e));
+    if(url.pathname==='/sandbox/methods'){
+      if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
+      config(e,true);
+      if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
+      if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+      if(req.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+      await driver(req,e);
+      const methods=displayMethods(await provider(e)('/LookUp/paymentMethods'));
+      return reply({success:true,methods,displayOnly:true,sandboxEnabled:false,walletCredited:false});
+    }
     // Read-only pilot eligibility check works with payments disabled.
     if(url.pathname==='/sandbox/status'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);

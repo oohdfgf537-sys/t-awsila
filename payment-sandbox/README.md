@@ -359,3 +359,23 @@ Do not publish or merge the full draft solely to expose this rehearsal.
 No Worker deployment is needed for this UI-only change. Keep
 SANDBOX_ENABLED=false and EZONE_TEST_PHONE_APPROVED=false until the provider
 responds and all required operational checks are confirmed.
+
+## v1.1.9 display-only payment-method logos
+
+The simulation can obtain the merchant's online payment-method catalog
+from the documented sandbox GET /LookUp/paymentMethods, using the approved
+pilot's read-only authenticated POST /sandbox/methods. The edge binding
+is mandatory; SANDBOX_ENABLED must still be false. This only reads the
+provider catalog and driver identity/profile; no settlement or balance
+operation is possible. All cards are explicitly display-only and disabled.
+No method selector can change the existing restriction to test method 103.
+Only logo URLs on the previously observed official provider CDN
+https://cdn.ezone.ly/assets/icons/payment/ with approved image extensions
+and no credentials/query/fragment are rendered. Unrecognized URLs show
+the method name without an image; no fabricated logos. Browser image loads
+are read-only and omit the referrer. The local simulation itself remains
+memory-only and does not issue create, verify, or balance requests.
+The actual catalog contents and images must be checked after deployment;
+mock tests verify only the structure and safety. Keep PR 58 draft and
+activation flags false. Deploy the Worker only if the operator wants to
+test this read-only catalog; the UI is still in the draft branch.

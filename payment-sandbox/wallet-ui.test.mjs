@@ -4,23 +4,23 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const script=readFileSync(new URL('./wallet-ui.js',import.meta.url),'utf8');
 function setup({eligible=true,enabled=false}={}){
- const nodes=new Map(),requests=[];
+ const nodes=new Map(),requests=[],created=[];
  const node=()=>({hidden:false,disabled:false,textContent:'',style:{},children:[],events:{},append(n){this.children.push(n);},removeAttribute(k){delete this[k];},addEventListener(k,fn){this.events[k]=fn;},showModal(){this.open=true;},close(){this.open=false;this.events.close?.();},querySelector(k){if(!nodes.has(k))nodes.set(k,node());return nodes.get(k);}});
  const root=node(),dialog=node(),entry=node(),user={uid:'pilot',getIdToken:async()=> 'fake-token'};
  let authChanged;let reads=0,writes=0;
  const auth={currentUser:user,onAuthStateChanged(f){authChanged=f;}};
- const context={document:{getElementById:()=>root,createElement:t=>t==='button'?entry:dialog,body:node()},firebase:{auth:()=>auth},
+ const context={document:{getElementById:()=>root,createElement:t=>{if(t==='button')return entry;if(t==='dialog')return dialog;const n=node();n.tag=t;created.push(n);return n;},body:node()},firebase:{auth:()=>auth},
  localStorage:{getItem(){reads++;throw Error('Unexpected restore');},setItem(){writes++;throw Error('Unexpected storage');},removeItem(){writes++;throw Error('Unexpected storage');}},
- fetch:async(url,opt)=>{requests.push(url);assert.equal(opt.method,'POST');assert.ok(url.endsWith('/sandbox/status'));return Response.json({success:true,driverEligible:eligible,sandboxEnabled:enabled,environment:'sandbox',livePaymentsEnabled:false});},URL,AbortSignal};
+ fetch:async(url,opt)=>{requests.push(url);assert.equal(opt.method,'POST');if(url.endsWith('/sandbox/methods'))return Response.json({success:true,displayOnly:true,sandboxEnabled:false,walletCredited:false,environment:'sandbox',livePaymentsEnabled:false,methods:[{id:103,name:'ون باي - تجريبي',logoUrl:'https://cdn.ezone.ly/assets/icons/payment/onepay.webp',displayOnly:true},{id:9,name:'طريقة أخرى',logoUrl:'https://evil.test/x.png',displayOnly:true}]});assert.ok(url.endsWith('/sandbox/status'));return Response.json({success:true,driverEligible:eligible,sandboxEnabled:enabled,environment:'sandbox',livePaymentsEnabled:false});},URL,AbortSignal};
  vm.runInNewContext(script,context);
- return {nodes,requests,entry,dialog,user,auth,authChanged:u=>{auth.currentUser=u;return authChanged(u);},storageCalls:()=>reads+writes,q:k=>nodes.get(k)};
+ return {nodes,requests,created,entry,dialog,user,auth,authChanged:u=>{auth.currentUser=u;return authChanged(u);},storageCalls:()=>reads+writes,q:k=>nodes.get(k)};
 }
 test('eligible driver sees only local simulation with disabled real controls',async()=>{
  const t=setup();await t.authChanged(t.user);assert.equal(t.entry.hidden,false);assert.match(t.entry.textContent,/معطّل/);
  await t.entry.onclick();assert.equal(t.q('[data-real]').hidden,true);assert.equal(t.q('[data-sim]').hidden,false);
  assert.equal(t.q('[data-create]').disabled,true);assert.equal(t.q('[data-verify]').disabled,true);assert.equal(t.q('select').disabled,true);assert.equal(t.q('[data-link]').hidden,true);
  await t.q('[data-create]').onclick();await t.q('[data-verify]').onclick();
- assert.equal(t.storageCalls(),0);assert.equal(t.requests.length,2);assert.ok(t.requests.every(u=>u.endsWith('/sandbox/status')));
+ assert.equal(t.storageCalls(),0);assert.equal(t.requests.length,3);assert.ok(t.requests.every(u=>u.endsWith('/sandbox/status')||u.endsWith('/sandbox/methods')));assert.equal(t.created.filter(n=>n.tag==='img').length,1);assert.equal(t.created.find(n=>n.tag==='img').src,'https://cdn.ezone.ly/assets/icons/payment/onepay.webp');assert.ok(t.created.filter(n=>n.tag==='small').every(n=>n.textContent==='غير متاحة للدفع'));
  await t.authChanged(null);assert.equal(t.entry.hidden,true);assert.equal(t.q('[data-sim]').hidden,true);
 });
 test('all four simulated amounts credit once; replay and duplicate clicks cannot increase balance',async()=>{
@@ -38,7 +38,7 @@ test('all four simulated amounts credit once; replay and duplicate clicks cannot
   replay.onclick();replay.onclick();assert.match(q('[data-sim-status]').textContent,/منع التكرار/);
   assert.equal(q('[data-sim-balance]').textContent,(sum/100).toFixed(2)+' د.ل');
  }
- assert.equal(t.requests.length,2);assert.equal(t.storageCalls(),0);
+ assert.equal(t.requests.length,3);assert.equal(t.storageCalls(),0);
  q('[data-sim-reset]').onclick();assert.equal(q('[data-sim-balance]').textContent,'0.00 د.ل');assert.equal(replay.disabled,true);
 });
 test('closing or changing session discards simulation and cannot trigger credit',async()=>{
