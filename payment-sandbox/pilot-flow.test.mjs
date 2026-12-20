@@ -74,6 +74,10 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     const ready=await run('/sandbox/preflight',{}, {...disabled,EZONE_TEST_PHONE_APPROVED:'true'},{'X-Test-Secret':testSecret});assert.equal(ready.activationConfigReady,true);assert.equal(ready.sandboxEnabled,false);
     assert.equal((await run('/sandbox/status',{},disabled)).driverEligible,true);
     assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,SANDBOX_NEW_PILOT_APPROVED:'false'})).error,'ORDER_RECONCILIATION_REQUIRED');
+    const legacy='JAYEK-SBX-'+'a'.repeat(32);
+    assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,SANDBOX_ROLLOVER_ORDER_ID:legacy})).error,'ROLLOVER_APPROVAL_REQUIRED');
+    assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,SANDBOX_ROLLOVER_ORDER_ID:legacy,SANDBOX_RECOVERY_ORDER_ID:legacy,SANDBOX_EXPIRED_ORDER_CONFIRMED:legacy})).error,'ROLLOVER_APPROVAL_REQUIRED');
+
     for(const path of ['/sandbox/create','/sandbox/verify','/sandbox/balance'])assert.equal((await run(path,{amountMinor:3000},disabled)).http,503);
     assert.equal(newLinks,0);assert.equal(docs.size,0);
     assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,EZONE_TEST_PHONE_APPROVED:'false'})).error,'ACTIVATION_REQUIREMENTS_MISSING');

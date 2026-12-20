@@ -418,13 +418,26 @@ export async function recoverOrder(id,uid,s,api,linkId,now,confirmed=false){
   }else if(o.linkId!==x.detail.id||o.link!==x.detail.link)fail('PROVIDER_LINK_MISMATCH',409);
   return {status:'pending',orderId:id,link:x.detail.link,amountMinor:o.amountMinor,currency:'LYD'};
 }
-export async function createOrder(uid,amountMinor,s,api,phone,singlePilot=false,confirmed=false){
+export async function createOrder(uid,amountMinor,s,api,phone,singlePilot=false,confirmed=false,rolloverOrderId=null){
   if(!UID.test(uid)||!AMOUNTS.has(amountMinor))fail('INVALID_AMOUNT');
   const catalog=await api('/LookUp/paymentMethods'),methodId=await testMethod(async()=>catalog);
   const id='JAYEK-SBX-'+crypto.randomUUID().replace(/-/g,'');
   const now=Date.now(),order={uid,amountMinor,currency:'LYD',paymentMethodId:methodId,status:'creating',createdAt:now,expiresAt:now+3600000};
   const writes=[s.write('sandboxOrders',id,order,null)];
-  if(singlePilot)writes.push(s.write('sandboxOrders','pilot-'+uid,{uid,orderId:id},null));
+  if(rolloverOrderId!==null){
+    if(!singlePilot||!confirmed||!ORDER.test(rolloverOrderId)||amountMinor!==3000)fail('ROLLOVER_APPROVAL_REQUIRED',409);
+    const lockId='pilot-'+uid,lock=await s.get('sandboxOrders',lockId),old=await s.get('sandboxOrders',rolloverOrderId);
+    if(!lock||lock.data.uid!==uid||lock.data.orderId!==rolloverOrderId||
+      !old||old.data.uid!==uid||old.data.status!=='expired-archived'||
+      !positiveId(old.data.archivedProviderLinkId))fail('ROLLOVER_ORDER_NOT_ARCHIVED',409);
+    if(old.data.paymentMethodId!==103||methodId!==103)fail('TEST_METHOD_UNVERIFIED',503);
+    const audit=await auditExpiredOrder(rolloverOrderId,uid,s,api,old.data.archivedProviderLinkId,now,confirmed);
+    if(!audit.success||audit.transactionAudit.result!=='no-successful-transactions-observed')fail('ROLLOVER_RECONCILIATION_REQUIRED',409);
+    // The prior order is immutable and the driver lock rotates atomically.
+    // Firestore preconditions prevent race or repeat creations before provider POST.
+    writes.push(s.write('sandboxOrders',rolloverOrderId,old.data,old),
+      s.write('sandboxOrders',lockId,{uid,orderId:id,previousOrderId:rolloverOrderId},lock));
+  }else if(singlePilot)writes.push(s.write('sandboxOrders','pilot-'+uid,{uid,orderId:id},null));
   if(!await s.commit(writes))fail('ORDER_CONFLICT',409);
   const r=await api('/payment-link/new',{Title:'JAYEK Sandbox',OrderReference:id,IsUniqueOrderReference:true,Amount:amountMinor/100,Currency:'LYD',MaxUsageCount:1,IncludedPaymentMethods:[methodId],Customer:{FirstName:'Jayek',LastName:'Sandbox',PhoneNumber:phone},ExpiresAt:new Date(order.expiresAt).toISOString()});
   if(!orderMatches(r,id,order,r?.id))fail('INVALID_PROVIDER_LINK',502);
@@ -630,7 +643,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.14-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.15-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -711,7 +724,15 @@ export default {async fetch(req,e){
     const action=url.pathname.split('/').pop();
     if(action==='create'&&!AMOUNTS.has(input.amountMinor))fail('INVALID_AMOUNT');
     if(['verify','recover'].includes(action)&&!ORDER.test(input.orderId||''))fail('INVALID_ORDER');
-    if(action==='create'&&(e.SANDBOX_RECOVERY_ORDER_ID||e.SANDBOX_NEW_PILOT_APPROVED!=='true'))fail('ORDER_RECONCILIATION_REQUIRED',409);
+    const rollover=e.SANDBOX_ROLLOVER_ORDER_ID||null;
+    if(action==='create'){
+      if(e.SANDBOX_NEW_PILOT_APPROVED!=='true')fail('ORDER_RECONCILIATION_REQUIRED',409);
+      if(rollover!==null){
+        if(!ORDER.test(rollover)||e.SANDBOX_RECOVERY_ORDER_ID!==rollover||
+          e.SANDBOX_EXPIRED_ORDER_CONFIRMED!==rollover||!includedConfirmed(e)||
+          input.amountMinor!==3000)fail('ROLLOVER_APPROVAL_REQUIRED',409);
+      }else if(e.SANDBOX_RECOVERY_ORDER_ID)fail('ORDER_RECONCILIATION_REQUIRED',409);
+    }
     await consumeRate(s,uid,action);
     if(action==='recover'){
       const webhook=await lookupSubscription(e);
@@ -722,7 +743,7 @@ export default {async fetch(req,e){
       // Existing v1.1.9 orphan: set the migration reference before ever enabling.
       const webhook=await lookupSubscription(e);
       if(!webhook.webhookSubscription||!webhook.webhookSecretMatches)fail('WEBHOOK_NOT_READY',503);
-      return reply({success:true,...await createOrder(uid,input.amountMinor,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE,true,includedConfirmed(e))});
+      return reply({success:true,...await createOrder(uid,input.amountMinor,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE,true,includedConfirmed(e),rollover)});
     }
     if(url.pathname==='/sandbox/verify')return reply({success:true,...await settle(input.orderId,uid,null,s,provider(e),includedConfirmed(e))});
     const w=await s.get('sandboxWallets',uid);

@@ -431,3 +431,16 @@ Repeated requests cannot archive twice. Any successful transaction, inconsistent
 pagination, upstream failure or state change prevents archival. The subsequent
 new-pilot rollover is a separate operation requiring separately reviewed code
 and authorization; do not manually remove the lock.
+
+### Approved one-time rollover (v1.1.15-sandbox; default disabled)
+
+Do not activate until the old order was actually archived, Ezone confirmed
+no pending/late payment and the effective meaning of isIncluded, and the
+operator separately approved exactly one 30 LYD test.
+The exact prior order reference must match SANDBOX_RECOVERY_ORDER_ID,
+SANDBOX_EXPIRED_ORDER_CONFIRMED and SANDBOX_ROLLOVER_ORDER_ID. The existing
+sandbox, new-pilot, phone, method-confirmation, driver and webhook checks
+remain mandatory. An additional fresh successful-transaction audit precedes
+an atomic old-order/lock precondition and reservation of the new order.
+A repeat request or missing/mismatched lock fails before provider creation.
+Do not clear or delete locks by hand. No production integration is enabled.

@@ -9,6 +9,8 @@ EZONE_INCLUDED_FLAGS_CONFIRMED = "false"
 SANDBOX_NEW_PILOT_APPROVED = "false"
 # Set to the EXACT order reference only after provider confirms no pending/late payment and operator approves archival.
 SANDBOX_EXPIRED_ORDER_CONFIRMED = ""
+# Explicit second-stage approval: exact archived order ID. Never set automatically.
+SANDBOX_ROLLOVER_ORDER_ID = ""
 # In dashboard set SANDBOX_RECOVERY_ORDER_ID to the legacy reference before activation.
 EZONE_TEST_PHONE_APPROVED = "false"
 EZONE_BASE_URL = "https://test.ezonepay.ly"

@@ -413,3 +413,40 @@ test('expired archival requires exact approval, zero paid evidence and the origi
  await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true),/ORDER_CONFLICT/);
  assert.equal(await s.get('sandboxWallets',uid),null);assert.equal(await s.get('sandboxReceipts','9443'),null);
 });
+
+test('archived pilot rollover requires approved old order, exactly 30 LYD and a fresh zero-paid audit; concurrency creates one mock link',async()=>{
+ const s=memory(),id='JAYEK-SBX-'+'8'.repeat(32),now=Date.now(),createdAt=now-7200000;
+ const old={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'expired-archived',createdAt,expiresAt:createdAt+3600000,providerLinkId:27018,archivedProviderLinkId:27018,archivedAt:now};
+ const lock='pilot-'+uid;
+ await s.commit([s.write('sandboxOrders',id,old,null),s.write('sandboxOrders',lock,{uid,orderId:id},null)]);
+ const catalog=[103,144,141,140,104].map(id=>({id,name:id===103?'ون باي - تجريبي':'mock-'+id,isOnline:true}));
+ const methods=catalog.map(r=>({...r,isIncluded:r.id===103}));
+ const historical={id:27018,orderReference:id,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/old',paymentMethods:methods,maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:new Date(old.expiresAt).toISOString()};
+ let paid=[],newLink=null,posts=0;
+ const api=async(path,body)=>{
+  if(path==='/LookUp/paymentMethods'){assert.equal(body,undefined);return catalog;}
+  if(path==='/payment-link/27018'){assert.equal(body,undefined);return historical;}
+  if(path.includes('/27018/transactions?')){assert.equal(body,undefined);return {items:paid,totalItems:paid.length,pageNumber:1,pageSize:10,totalPages:Math.ceil(paid.length/10),hasNext:false,hasPrevious:false};}
+  if(path==='/payment-link/new'){posts++;assert.equal(body.Amount,30);assert.deepEqual(body.IncludedPaymentMethods,[103]);assert.equal(body.MaxUsageCount,1);
+    newLink={id:27019,orderReference:body.OrderReference,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mocknew',paymentMethods:methods,maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:body.ExpiresAt};return newLink;}
+  if(path==='/payment-link/27019')return newLink;
+  if(path.includes('/27019/transactions?'))return {items:[{id:9876,amount:30,currency:'LYD',paymentMethodName:'ون باي - تجريبي',paymentType:'Online',paidAt:new Date().toISOString()}],totalItems:1,hasNext:false};
+  throw Error('unexpected route');
+ };
+ const before=structuredClone(s.docs);
+ await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true,false,id),/ROLLOVER_APPROVAL_REQUIRED/);
+ await assert.rejects(createOrder(uid,5000,s,api,'0900000000',true,true,id),/ROLLOVER_APPROVAL_REQUIRED/);
+ paid=[{id:9450,amount:30,currency:'LYD',paymentMethodName:'ون باي - تجريبي',paymentType:'Online',paidAt:new Date(createdAt+1000).toISOString()}];
+ await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true,true,id),/ROLLOVER_RECONCILIATION_REQUIRED/);
+ assert.equal(posts,0);assert.deepEqual(s.docs,before);paid=[];
+ const pair=await Promise.allSettled([createOrder(uid,3000,s,api,'0900000000',true,true,id),createOrder(uid,3000,s,api,'0900000000',true,true,id)]);
+ assert.equal(pair.filter(x=>x.status==='fulfilled').length,1);assert.equal(posts,1);
+ const next=pair.find(x=>x.status==='fulfilled').value.orderId;
+ assert.deepEqual((await s.get('sandboxOrders',id)).data,old);
+ assert.deepEqual((await s.get('sandboxOrders',lock)).data,{uid,orderId:next,previousOrderId:id});
+ await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true,true,id),/ROLLOVER_ORDER_NOT_ARCHIVED/);
+ assert.equal(posts,1);assert.equal(await s.get('sandboxWallets',uid),null);
+ const credit=await Promise.all([settle(next,uid,null,s,api,true),settle(next,null,9876,s,api,true)]);
+ assert.equal(credit.filter(x=>!x.duplicate).length,1);
+ assert.equal((await s.get('sandboxWallets',uid)).data.balanceMinor,3000);
+});
