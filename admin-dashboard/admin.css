@@ -1,0 +1,57 @@
+/* Administration only; rider, driver and supervisor screens are unchanged. */
+#app.admin-mode #adminPanel{background:#f6f5f8;color:#281e29;box-sizing:border-box;padding:20px clamp(12px,2.5vw,36px)!important;font-family:inherit}
+#adminPanel .admin-shell{max-width:1600px;margin:auto;display:grid;grid-template-columns:238px minmax(0,1fr);gap:24px;align-items:start;direction:rtl}
+#adminPanel .admin-side{position:sticky;top:0;background:#fff;border:1px solid #e9e3eb;border-radius:20px;padding:15px;max-height:calc(100dvh - 42px);overflow:auto;min-width:0}
+#adminPanel .admin-brand{display:flex;align-items:center;gap:10px;padding:5px 5px 18px;border-bottom:1px solid #eee8ee;margin-bottom:10px}
+#adminPanel .admin-brand img{width:42px;height:42px;object-fit:contain;border-radius:12px}
+#adminPanel .admin-brand strong{font-size:18px;color:#851b50;display:block}
+#adminPanel .admin-brand small{font-size:11px;color:#746674}
+#adminPanel .admin-side h4{font-size:11px;color:#80747f;margin:15px 8px 6px;font-weight:700}
+#adminPanel .admin-nav-btn{appearance:none;width:100%;padding:10px 12px;border:0;border-radius:9px;background:transparent;text-align:right;color:#453945;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:40px}
+#adminPanel .admin-nav-btn[aria-current=page]{background:#fae6f0;color:#9d185b;box-shadow:inset -3px 0 #c72a73}
+#adminPanel .admin-nav-btn:hover{background:#f9edf4}
+#adminPanel .admin-workspace{min-width:0}
+#adminPanel .admin-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+#adminPanel .admin-top .panel-head{display:flex;gap:10px;align-items:center;flex:1;margin:0;min-width:130px}
+#adminPanel .admin-top h2{margin:0;font-size:clamp(18px,2.5vw,27px);color:#271c28}
+#adminPanel .admin-top .circle{width:38px;height:38px;border:1px solid #e5dce5;background:white;color:#a71c60}
+#adminPanel .admin-top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#adminPanel .admin-top-actions button{width:auto;margin:0;padding:10px 14px;border-radius:10px;font-size:12px;min-height:40px}
+#adminPanel .admin-top-actions .btn{background:#a71c60;color:#fff;border:0}
+#adminPanel .admin-top-actions .admin-logout{background:white;color:#851b50;border-color:#e7dce5}
+#adminPanel .admin-overview-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 12px;flex-wrap:wrap}
+#adminPanel .admin-overview-head h3{font-size:21px;margin:0 0 5px;color:#291d29}
+#adminPanel .admin-overview-head p{font-size:12px;margin:0;color:#706471}
+#adminPanel .admin-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#adminPanel .admin-stat{background:#fff;border:1px solid #e8e2eb;border-radius:16px;padding:15px;min-width:0;display:grid;gap:7px;text-align:right;color:#29212c}
+#adminPanel button.admin-stat{cursor:pointer;font:inherit;text-align:right}
+#adminPanel .admin-stat small{color:#776b78;font-size:12px}
+#adminPanel .admin-stat strong{color:#342336;font-size:clamp(19px,2.5vw,29px);font-weight:750;overflow-wrap:anywhere}
+#adminPanel .admin-stat.primary{background:#8f2157;color:#fff;border-color:#8f2157}
+#adminPanel .admin-stat.primary strong,#adminPanel .admin-stat.primary small{color:#fff}
+#adminPanel .admin-overview-columns{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin:12px 0}
+#adminPanel .admin-summary-card{background:white;border-radius:16px;border:1px solid #e8e2eb;padding:18px;min-width:0}
+#adminPanel .admin-summary-card h3{font-size:16px;margin:0 0 16px;color:#352435}
+#adminPanel .admin-ride-line{display:grid;grid-template-columns:85px 1fr 35px;align-items:center;gap:9px;margin:10px 0;font-size:12px;color:#504451}
+#adminPanel .admin-ride-track{height:9px;background:#f1edf3;border-radius:8px;overflow:hidden}
+#adminPanel .admin-ride-track span{height:100%;width:0;display:block;border-radius:8px;background:#b83773}
+#adminPanel .admin-ride-track span.completed{background:#35a281}
+#adminPanel .admin-ride-track span.cancelled{background:#9b8393}
+#adminPanel .admin-finance-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+#adminPanel .admin-finance-pair small{display:block;font-size:12px;color:#706471}
+#adminPanel .admin-finance-pair strong{display:block;font-size:19px;margin:7px 0;overflow-wrap:anywhere}
+#adminPanel .admin-summary-card p,#adminPanel #overviewScope{font-size:12px;color:#706471;line-height:1.6}
+#adminPanel .admin-summary-link{border:0;background:#fae6f0;color:#9d185b;padding:10px 12px;font:inherit;font-size:12px;font-weight:bold;border-radius:9px;cursor:pointer}
+#adminPanel .admin-section-title{font-size:17px;margin:24px 0 8px;color:#362435}
+#app.admin-mode #adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}
+#adminPanel #adminTaskHome .admin-task{min-height:92px;justify-content:flex-start;border:1px solid #e8e2eb;border-radius:14px;padding:13px;background:#fff;box-shadow:none;gap:5px;font-size:14px}
+#adminPanel #adminTaskHome .admin-task:after{top:10px;left:9px}
+#adminPanel #adminTaskHome .admin-task .admin-task-icon{width:32px;height:32px;font-size:20px;border-radius:9px}
+#adminPanel #adminTaskHome .admin-task .admin-task-icon svg{width:19px;height:19px}
+#adminPanel #adminTaskHome .admin-task strong{font-size:22px}
+#adminPanel [data-admin-task]{background:white;border:1px solid #e8e2eb;border-radius:16px;padding:18px;min-width:0}
+#adminPanel [data-admin-task] .admin-record{border:1px solid #ece7ef;border-radius:12px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+#adminPanel [data-admin-task] .admin-task{min-height:105px}
+#adminPanel #adminMessage{margin:12px 0;color:#655568}
+@media(max-width:1000px){#adminPanel .admin-shell{grid-template-columns:190px minmax(0,1fr);gap:14px}#adminPanel .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#adminPanel .admin-overview-columns{grid-template-columns:1fr}}
+@media(max-width:680px){#adminPanel .admin-shell{display:block}#adminPanel .admin-side{position:static;display:flex;gap:5px;max-height:none;overflow-x:auto;padding:8px;margin-bottom:14px;border-radius:12px}#adminPanel .admin-side .admin-brand,#adminPanel .admin-side h4{display:none}#adminPanel .admin-nav-btn{width:auto;white-space:nowrap;flex:none;padding:9px 12px}#adminPanel .admin-top{margin-bottom:12px}#adminPanel .admin-top-actions button{padding:8px 10px}#app.admin-mode #adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#adminPanel .admin-summary-card{padding:13px}#adminPanel .admin-stat{padding:11px}#adminPanel [data-admin-task]{padding:12px}}
