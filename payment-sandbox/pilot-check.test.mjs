@@ -5,12 +5,13 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../payment-pilot-check.html',import.meta.url),'utf8');
 const code=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 function setup(response){
- const result={dataset:{},textContent:''},button={disabled:true,addEventListener(_,f){this.click=f;}};
+ const node=()=>({dataset:{},textContent:'',disabled:true,hidden:true,children:[],append(n){this.children.push(n)},addEventListener(_,f){this.click=f;}});
+ const result=node(),button=node(),catalog=node(),catalogButton=node(),catalogResult=node(),methods=node(),created=[];
  const user={uid:'pilot',getIdToken:async()=> 'test-token'},requests=[];
  let observer;
  const auth={currentUser:null,onAuthStateChanged(f){observer=f;}};
- vm.runInNewContext(code,{firebase:{auth:()=>auth},document:{getElementById:(id)=>id==='check'?button:result},AbortSignal,fetch:async(url,opt)=>{requests.push({url,opt});return response();}});
- return {button,result,requests,login(u=user){auth.currentUser=u;observer(u);},user};
+ vm.runInNewContext(code,{firebase:{auth:()=>auth},document:{getElementById:(id)=>({check:button,result,catalog,catalogButton,catalogResult,methods})[id],createElement(tag){const n=node();n.tag=tag;created.push(n);return n;}},URL,AbortSignal,fetch:async(url,opt)=>{requests.push({url,opt});return response(url);}});
+ return {button,result,requests,catalog,catalogButton,catalogResult,methods,created,login(u=user){auth.currentUser=u;observer(u);},user};
 }
 const ok=()=>Response.json({success:true,driverEligible:true,environment:'sandbox',sandboxEnabled:false,livePaymentsEnabled:false,walletCredited:false});
 test('read-only button uses current Firebase session, no token or balance display',async()=>{
@@ -34,4 +35,13 @@ test('pilot diagnostic shows only allowlisted code and refreshes login token',as
  t.login({uid:'pilot',getIdToken:async force=>{refresh=force;return 'test-token';}});
  await t.button.click();assert.equal(refresh,true);assert.match(t.result.textContent,/AUTH_KEY_CONFIGURATION/);assert.ok(!t.result.textContent.includes('private-google-error'));
  const x=setup(()=>Response.json({error:'secret-token-or-raw-error'},{status:401}));x.login();await x.button.click();assert.match(x.result.textContent,/STATUS_REJECTED/);assert.ok(!x.result.textContent.includes('secret-token-or-raw-error'));
+});
+
+test('public preview reads only authorized disabled catalog and renders trusted logos',async()=>{
+ const t=setup(url=>url.endsWith('/sandbox/status')?ok():Response.json({success:true,displayOnly:true,environment:'sandbox',sandboxEnabled:false,livePaymentsEnabled:false,walletCredited:false,methods:[{name:'ون باي',displayOnly:true,logoUrl:'https://cdn.ezone.ly/assets/icons/payment/onepay.webp'},{name:'طريقة أخرى',displayOnly:true,logoUrl:'https://evil.test/a.png'}]}));
+ t.login();await t.catalogButton.click();assert.equal(t.requests.length,0);
+ await t.button.click();assert.equal(t.catalog.hidden,false);await t.catalogButton.click();
+ assert.equal(t.requests.length,2);assert.ok(t.requests[1].url.endsWith('/sandbox/methods'));assert.equal(t.created.filter(n=>n.tag==='img').length,1);
+ assert.equal(t.created.find(n=>n.tag==='img').src,'https://cdn.ezone.ly/assets/icons/payment/onepay.webp');
+ assert.equal(t.created.filter(n=>n.tag==='small').length,2);t.login(null);assert.equal(t.catalog.hidden,true);
 });
