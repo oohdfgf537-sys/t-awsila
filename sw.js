@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v31-admin-fullscreen";
+const CACHE_NAME = "jayek-app-v32-admin-live-monitor";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
@@ -35,8 +35,9 @@ const FILES = [
   "./jayek-icon-512.png",
   "./wallet-withdrawal.js?v=1",
   "./payment-sandbox/wallet-methods-display.js?v=1",
-  "./admin-dashboard/admin.css?v=2",
-  "./admin-dashboard/overview.js?v=1"
+  "./admin-dashboard/admin.css?v=3",
+  "./admin-dashboard/overview.js?v=1",
+  "./admin-dashboard/monitor.js?v=1"
 ];
 
 self.addEventListener("install", event => {

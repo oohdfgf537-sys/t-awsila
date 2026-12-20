@@ -85,3 +85,13 @@
 #adminPanel [data-admin-task]{padding:12px}
 }
 @media(max-width:360px){#adminPanel .admin-metrics,#adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:1fr}#adminPanel .admin-finance-pair{grid-template-columns:1fr}}
+
+#adminPanel .admin-monitor-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}
+#adminPanel .admin-monitor-tools p{flex:1;min-width:170px;margin:0;font-size:14px;color:#45394b}
+#adminPanel .admin-monitor-legend{display:flex;align-items:center;gap:6px;font-size:12px}
+#adminPanel .admin-monitor-legend i{width:10px;height:10px;border-radius:50%;background:#16896a}
+#adminPanel .admin-monitor-legend i:nth-of-type(2){background:#b51c65;margin-right:8px}
+#adminPanel .admin-monitor-pin{display:grid;place-items:center;border:3px solid white;border-radius:50%;background:#16896a;color:white;box-shadow:0 2px 10px #0005;font-size:16px}
+#adminPanel .admin-monitor-ride{background:#b51c65}
+#adminPanel #adminMonitorList{margin-top:16px}
+#adminPanel #adminMonitorFit:disabled{opacity:.5;cursor:not-allowed}

@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import monitor from './monitor.js';
+const now=1700000000000,uid='driver-a',d={id:uid,role:'driver',approved:true,driverAccepting:true},p={id:uid,available:true,lat:32.9,lng:13.2,updatedAt:{toMillis:()=>now-20000}};
+const ride={driverId:uid,status:'accepted',rideStarted:true,driverLocation:{lat:32.8,lng:13.1,updatedAt:now-1000}};
+const get=(users=[d],rides=[],presence=[p],ban=()=>false)=>monitor.selectDrivers(users,rides,presence,now,ban);
+test('available driver with server timestamp appears without a ride',()=>{const [r]=get();assert.equal(r.source,'presence');assert.equal(r.point.lat,32.9);assert.equal(r.state,'متاح');});
+test('active accepted ride takes precedence over presence',()=>{const [r]=get([d],[ride]);assert.equal(r.source,'ride');assert.equal(r.point.lat,32.8);});
+test('never use availability as replacement for a missing active ride position',()=>assert.equal(get([d],[{...ride,driverLocation:null}])[0].point,null));
+test('stopped, banned, unavailable and expired drivers have no map location',()=>{assert.equal(get([{...d,driverAccepting:false}])[0].point,null);assert.equal(get([d],[],[p],()=>true)[0].point,null);assert.equal(get([d],[],[{...p,available:false}])[0].point,null);assert.equal(get([d],[],[{...p,updatedAt:now-91000}])[0].point,null);});
+test('only approved drivers included, no stale or invalid ride positions',()=>{assert.equal(get([{...d,approved:false}]).length,0);assert.equal(get([{...d,role:'customer'}]).length,0);assert.equal(get([d],[{...ride,driverLocation:{...ride.driverLocation,updatedAt:now-121000}}])[0].point,null);assert.equal(monitor.freshPoint({...p,lat:91},now,90000),null);assert.equal(monitor.freshPoint({...p,updatedAt:now+31000},now,90000),null);});
+test('completed rides do not override fresh availability and map deduplicates by driver',()=>{const r=get([d],[{...ride,status:'completed'}]);assert.equal(r.length,1);assert.equal(r[0].source,'presence');});
