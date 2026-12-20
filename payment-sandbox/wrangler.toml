@@ -4,6 +4,8 @@ compatibility_date = "2026-12-01"
 keep_vars = true
 [vars]
 SANDBOX_ENABLED = "false"
+# Only set true after Ezone confirms isIncluded represents the effective link allowlist.
+EZONE_INCLUDED_FLAGS_CONFIRMED = "false"
 SANDBOX_NEW_PILOT_APPROVED = "false"
 # In dashboard set SANDBOX_RECOVERY_ORDER_ID to the legacy reference before activation.
 EZONE_TEST_PHONE_APPROVED = "false"

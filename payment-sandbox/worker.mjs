@@ -177,11 +177,45 @@ export function displayMethods(rows){
   }
   return result;
 }
-function restrictedLink(link,methodId){
-  return Array.isArray(link?.paymentMethods)&&link.paymentMethods.length===1&&
-    link.paymentMethods[0]?.id===methodId&&
-    (link.paymentMethods[0]?.name===undefined||link.paymentMethods[0]?.name===TEST_METHOD_NAME);
+// The live diagnostic for link 27018 showed a full merchant catalog with
+// explicit isIncluded booleans. v1.4.0 does not define that response field;
+// the multi-entry path stays disabled until its semantics are confirmed.
+function includedRestriction(link,methodId,catalog){
+  const rows=link?.paymentMethods;
+  if(!Array.isArray(rows)||rows.length<1||rows.length>100||!Array.isArray(catalog)||
+    catalog.length!==rows.length||!positiveId(methodId))return false;
+  const known=new Map();
+  for(const c of catalog){
+    if(!positiveId(c?.id)||typeof c.name!=='string'||known.has(c.id))return false;
+    known.set(c.id,c);
+  }
+  const seen=new Set();
+  for(const row of rows){
+    const c=known.get(row?.id);
+    if(!c||seen.has(row.id)||typeof row.isIncluded!=='boolean'||
+      row.isIncluded!==(row.id===methodId)||row.isOnline!==c.isOnline||
+      typeof row.isOnline!=='boolean'||row.name!==c.name)return false;
+    // Conflicting aliases are rejected instead of guessing precedence.
+    if(Object.hasOwn(row,'IsIncluded')&&row.IsIncluded!==row.isIncluded)return false;
+    if(row.id===methodId&&(row.name!==TEST_METHOD_NAME||row.isOnline!==true))return false;
+    seen.add(row.id);
+  }
+  return seen.has(methodId);
 }
+function restrictedLink(link,methodId,catalog,confirmed=false){
+  const rows=link?.paymentMethods;
+  if(!Array.isArray(rows)||!rows.length)return false;
+  if(rows.length===1){
+    const row=rows[0];
+    if(row?.id!==methodId||(row.name!==undefined&&row.name!==TEST_METHOD_NAME))return false;
+    if(Object.hasOwn(row,'isIncluded')&&row.isIncluded!==true)return false;
+    if(Object.hasOwn(row,'IsIncluded')&&row.IsIncluded!==true)return false;
+    if(Object.hasOwn(row,'isOnline')&&row.isOnline!==true)return false;
+    return true;
+  }
+  return confirmed===true&&includedRestriction(link,methodId,catalog);
+}
+const includedConfirmed=e=>e.EZONE_INCLUDED_FLAGS_CONFIRMED==='true';
 // v1.4.0 documents IncludedPaymentMethods on the request, but does not
 // define selection flags on PaymentMethodsResponseDto. Never infer an
 // allowlist from those undocumented fields or from the merchant catalog.
@@ -207,7 +241,7 @@ function diagnosticIds(row,key,methodId){
   if(!Array.isArray(list)||list.length>100||!list.every(positiveId))return {valid:false};
   return {valid:true,count:list.length,containsExpected:list.includes(methodId),onlyExpected:list.length===1&&list[0]===methodId};
 }
-export function methodDiagnostics(link,methodId,catalog){
+export function methodDiagnostics(link,methodId,catalog,confirmed=false){
   const rows=link?.paymentMethods;
   const valid=Array.isArray(rows),bounded=valid&&rows.length<=100;
   const catalogBounded=Array.isArray(catalog)&&catalog.length<=100;
@@ -229,7 +263,7 @@ export function methodDiagnostics(link,methodId,catalog){
     if(evidence!==undefined)declaredLists[key]=evidence;
   }
   return {
-    result:restrictedLink(link,methodId)?'single-expected-method':
+    result:restrictedLink(link,methodId,catalog,confirmed)?(rows.length===1?'single-expected-method':'included-only-expected-method'):
       !valid?'missing-method-list':!bounded?'oversized-method-list':
       !allIdsValid?'invalid-or-duplicate-method-ids':
       rows.length===0?'empty-method-list':
@@ -237,7 +271,8 @@ export function methodDiagnostics(link,methodId,catalog){
     expectedMethodId:methodId,merchantCatalogCount:catalogBounded?catalog.length:null,
     detailMatchesMerchantCatalog:exactCatalogSet,expectedIdCount:ids.filter(id=>id===methodId).length,
     entries,declaredLists,
-    selectionFlagsAuthoritative:false
+    includedFlagsMatch:includedRestriction(link,methodId,catalog),
+    selectionFlagsAuthoritative:confirmed===true
   };
 }
 function validLink(link){
@@ -259,7 +294,7 @@ function orderMatches(link,id,o,linkId){
   return positiveId(link?.id)&&link.id===linkId&&link.orderReference===id&&money(link.amount)===o.amountMinor&&link.currency==='LYD'&&validLink(link.link);
 }
 function usageRestricted(link){return link?.maxUsageCount===1||link?.maxUsageCount==='1';}
-async function inspectOrder(id,uid,s,api,providedId,now=Date.now(),diagnostic=false){
+async function inspectOrder(id,uid,s,api,providedId,now=Date.now(),diagnostic=false,confirmed=false){
   if(!ORDER.test(id||''))fail('INVALID_ORDER');
   const found=await s.get('sandboxOrders',id),o=found?.data;
   if(!o||o.uid!==uid)fail('ORDER_NOT_FOUND',404);
@@ -284,11 +319,11 @@ async function inspectOrder(id,uid,s,api,providedId,now=Date.now(),diagnostic=fa
     orderState:o.status,linkId,referenceMatches:detail?.orderReference===id,
     exactLinkMatches:orderMatches(detail,id,o,linkId),
     catalogMethodMatches:currentMethod===o.paymentMethodId,
-    methodRestricted:restrictedLink(detail,o.paymentMethodId),
+    methodRestricted:restrictedLink(detail,o.paymentMethodId,catalog,confirmed),
     methodCount:Array.isArray(detail?.paymentMethods)?detail.paymentMethods.length:null,
     methodEntryHasId:positiveId(detail?.paymentMethods?.[0]?.id),
     methodEntryHasName:typeof detail?.paymentMethods?.[0]?.name==='string',
-    ...(diagnostic?{methodDiagnostics:methodDiagnostics(detail,o.paymentMethodId,catalog)}:{}),
+    ...(diagnostic?{methodDiagnostics:methodDiagnostics(detail,o.paymentMethodId,catalog,confirmed)}:{}),
     singleUse:usageRestricted(detail),
     unused:detail?.currentUsageCount===0&&money(detail?.totalAmountPaid)===0,
     enabled:detail?.isEnabled===true,
@@ -298,12 +333,12 @@ async function inspectOrder(id,uid,s,api,providedId,now=Date.now(),diagnostic=fa
   const safe=details.exactLinkMatches&&details.catalogMethodMatches&&details.methodRestricted&&details.singleUse&&details.unused&&details.enabled&&['explicit-offset-match','utc-wall-clock-match'].includes(details.expiry)&&!details.expired;
   return {found,detail,details,safe};
 }
-export async function auditOrder(id,uid,s,api,linkId,now){
-  const x=await inspectOrder(id,uid,s,api,linkId,now,true);
+export async function auditOrder(id,uid,s,api,linkId,now,confirmed=false){
+  const x=await inspectOrder(id,uid,s,api,linkId,now,true,confirmed);
   return {success:true,orderId:id,checks:x.details,recoverable:x.safe&&x.found.data.status==='creating',diagnosticOnly:true,walletCredited:false,sandboxEnabled:false};
 }
-export async function recoverOrder(id,uid,s,api,linkId,now){
-  const x=await inspectOrder(id,uid,s,api,linkId,now);
+export async function recoverOrder(id,uid,s,api,linkId,now,confirmed=false){
+  const x=await inspectOrder(id,uid,s,api,linkId,now,false,confirmed);
   if(x.details.expired)return {status:'expired',orderId:id};
   if(!x.safe)fail('RECOVERY_LINK_UNVERIFIED',503);
   const o=x.found.data;
@@ -314,9 +349,9 @@ export async function recoverOrder(id,uid,s,api,linkId,now){
   }else if(o.linkId!==x.detail.id||o.link!==x.detail.link)fail('PROVIDER_LINK_MISMATCH',409);
   return {status:'pending',orderId:id,link:x.detail.link,amountMinor:o.amountMinor,currency:'LYD'};
 }
-export async function createOrder(uid,amountMinor,s,api,phone,singlePilot=false){
+export async function createOrder(uid,amountMinor,s,api,phone,singlePilot=false,confirmed=false){
   if(!UID.test(uid)||!AMOUNTS.has(amountMinor))fail('INVALID_AMOUNT');
-  const methodId=await testMethod(api);
+  const catalog=await api('/LookUp/paymentMethods'),methodId=await testMethod(async()=>catalog);
   const id='JAYEK-SBX-'+crypto.randomUUID().replace(/-/g,'');
   const now=Date.now(),order={uid,amountMinor,currency:'LYD',paymentMethodId:methodId,status:'creating',createdAt:now,expiresAt:now+3600000};
   const writes=[s.write('sandboxOrders',id,order,null)];
@@ -330,14 +365,14 @@ export async function createOrder(uid,amountMinor,s,api,phone,singlePilot=false)
   if(!initial||initial.data.status!=='creating'||!await s.commit([s.write('sandboxOrders',id,{...order,providerLinkId:r.id},initial)]))fail('ORDER_CANDIDATE_SAVE_FAILED',503);
   const detail=await api('/payment-link/'+r.id);
   if(!orderMatches(detail,id,order,r.id)||detail.link!==r.link)fail('PROVIDER_DETAIL_MISMATCH',503);
-  if(!restrictedLink(detail,methodId))fail('TEST_METHOD_UNVERIFIED',503);
+  if(!restrictedLink(detail,methodId,catalog,confirmed))fail('TEST_METHOD_UNVERIFIED',503);
   if(!usageRestricted(detail)||detail.currentUsageCount!==0||money(detail.totalAmountPaid)!==0||detail.isEnabled!==true)fail('PROVIDER_USAGE_UNVERIFIED',503);
   if(!['explicit-offset-match','utc-wall-clock-match'].includes(expiryCheck(detail.expiresAt,order.expiresAt)))fail('PROVIDER_EXPIRY_UNVERIFIED',503);
   const old=await s.get('sandboxOrders',id);
   if(!old||old.data.status!=='creating'||!await s.commit([s.write('sandboxOrders',id,{...order,status:'pending',providerLinkId:r.id,linkId:r.id,link:r.link},old)]))fail('ORDER_CONFLICT',409);
   return {orderId:id,link:r.link,amountMinor,currency:'LYD'};
 }
-export async function settle(id,uid,eventTx,s,api){
+export async function settle(id,uid,eventTx,s,api,confirmed=false){
   if(!ORDER.test(id))fail('INVALID_ORDER');
   let found=await s.get('sandboxOrders',id);
   if(!found||uid&&found.data.uid!==uid)fail('ORDER_NOT_FOUND',404);
@@ -347,8 +382,8 @@ export async function settle(id,uid,eventTx,s,api){
     return {status:'credited',duplicate:true};
   }
   if(o.status!=='pending'||!positiveId(o.linkId)||!UID.test(o.uid)||!AMOUNTS.has(o.amountMinor)||o.currency!=='LYD'||!positiveId(o.paymentMethodId))fail('INVALID_ORDER_STATE',409);
-  const link=await api('/payment-link/'+o.linkId);
-  if(link?.id!==o.linkId||link.orderReference!==id||money(link.amount)!==o.amountMinor||link.currency!=='LYD'||!restrictedLink(link,o.paymentMethodId)||await testMethod(api)!==o.paymentMethodId)fail('PROVIDER_ORDER_MISMATCH',409);
+  const link=await api('/payment-link/'+o.linkId),catalog=await api('/LookUp/paymentMethods');
+  if(link?.id!==o.linkId||link.orderReference!==id||money(link.amount)!==o.amountMinor||link.currency!=='LYD'||!restrictedLink(link,o.paymentMethodId,catalog,confirmed)||await testMethod(async()=>catalog)!==o.paymentMethodId)fail('PROVIDER_ORDER_MISMATCH',409);
   const result=await api('/payment-link/'+o.linkId+'/transactions?PageNumber=1&PageSize=10');
   if(!Array.isArray(result?.items)||result.hasNext!==false||result.totalItems!==result.items.length)fail('UNEXPECTED_TRANSACTIONS',409);
   if(!result.items.length)return {status:'pending'};
@@ -500,7 +535,7 @@ async function audit26982(req,e){
   else if(detail.status===200&&controlDetail.status===200&&manual.linkIdMatches&&control.linkIdMatches)comparisonResult='both-details-readable';
   else if(detail.status===200&&manual.linkIdMatches&&controlDetail.status===404)comparisonResult='control-detail-not-found-manual-readable';
   const linkMatches=link?.id===id&&money(link.amount)===expected&&link.currency==='LYD';
-  const methodRestricted=methodId===103&&restrictedLink(link,methodId);
+  const methodRestricted=methodId===103&&restrictedLink(link,methodId,methods.data,includedConfirmed(e));
   const onePaid=manual.onePaid;
   const t=onePaid?page.items[0]:null;
   const paymentVerified=linkMatches&&manual.transactionMatchesExpected;
@@ -526,7 +561,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.11-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.12-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -536,7 +571,7 @@ export default {async fetch(req,e){
       if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
       let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
       const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
-      return reply(await auditOrder(input?.orderId,e.PILOT_DRIVER_UID,s,provider(e),input?.linkId));
+      return reply(await auditOrder(input?.orderId,e.PILOT_DRIVER_UID,s,provider(e),input?.linkId,undefined,includedConfirmed(e)));
     }
     if(url.pathname==='/sandbox/methods'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
@@ -578,7 +613,7 @@ export default {async fetch(req,e){
     if(url.pathname==='/webhook/ezone'){
       const event=await verifiedEvent(await body(req),req.headers.get('X-Signature'),e.EZONE_WEBHOOK_SECRET);
       const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
-      const result=await settle(event.orderReference,null,event.transactionId,s,provider(e));
+      const result=await settle(event.orderReference,null,event.transactionId,s,provider(e),includedConfirmed(e));
       if(result.status!=='credited')fail('PAYMENT_NOT_CONFIRMED',503);
       return reply({success:true,...result});
     }
@@ -595,15 +630,15 @@ export default {async fetch(req,e){
     if(action==='recover'){
       const webhook=await lookupSubscription(e);
       if(!webhook.webhookSubscription||!webhook.webhookSecretMatches)fail('WEBHOOK_NOT_READY',503);
-      return reply({success:true,...await recoverOrder(input.orderId,uid,s,provider(e),input.linkId)});
+      return reply({success:true,...await recoverOrder(input.orderId,uid,s,provider(e),input.linkId,undefined,includedConfirmed(e))});
     }
     if(action==='create'){
       // Existing v1.1.9 orphan: set the migration reference before ever enabling.
       const webhook=await lookupSubscription(e);
       if(!webhook.webhookSubscription||!webhook.webhookSecretMatches)fail('WEBHOOK_NOT_READY',503);
-      return reply({success:true,...await createOrder(uid,input.amountMinor,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE,true)});
+      return reply({success:true,...await createOrder(uid,input.amountMinor,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE,true,includedConfirmed(e))});
     }
-    if(url.pathname==='/sandbox/verify')return reply({success:true,...await settle(input.orderId,uid,null,s,provider(e))});
+    if(url.pathname==='/sandbox/verify')return reply({success:true,...await settle(input.orderId,uid,null,s,provider(e),includedConfirmed(e))});
     const w=await s.get('sandboxWallets',uid);
     return reply({success:true,balanceMinor:w?.data.balanceMinor??0,currency:'LYD'});
   }catch(err){const code=err instanceof Fault?err.message:'INTERNAL_ERROR';if(['/sandbox/create','/sandbox/recover','/sandbox/audit-order'].includes(url.pathname))console.warn('JAYEK_SANDBOX',url.pathname,code);return reply({success:false,error:code},err instanceof Fault?err.status:500);}

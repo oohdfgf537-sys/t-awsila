@@ -285,3 +285,56 @@ test('multiple detail methods block settlement even if transaction is valid and 
  assert.equal(await x.s.get('sandboxWallets',uid),null);
  assert.equal((await x.s.get('sandboxOrders',x.id)).data.status,'pending');
 });
+
+test('observed isIncluded schema: explicit confirmation required, exact catalog and booleans, then recover existing order only',async()=>{
+ const s=memory(),id='JAYEK-SBX-'+'e'.repeat(32),now=Date.now();
+ const order={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'creating',createdAt:now,expiresAt:now+3600000,providerLinkId:27018};
+ await s.commit([s.write('sandboxOrders',id,order,null)]);
+ const catalog=[144,141,140,104,103].map(id=>({id,name:id===103?'ون باي - تجريبي':'mock-'+id,isOnline:true}));
+ const rows=catalog.map(r=>({...r,isIncluded:r.id===103}));
+ const detail={id:27018,orderReference:id,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:rows,maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:new Date(order.expiresAt).toISOString()};
+ const api=async(path,body)=>{assert.equal(body,undefined);if(path==='/LookUp/paymentMethods')return catalog;if(path==='/payment-link/27018')return detail;if(path.includes('/transactions'))return {items:[{id:9443,paymentType:'Online',paymentMethodName:'ون باي - تجريبي',amount:30,currency:'LYD',paidAt:new Date(now).toISOString()}],totalItems:1,hasNext:false};throw Error('unexpected route');};
+ const before=structuredClone(s.docs);
+ const audit=await auditOrder(id,uid,s,api,undefined,now);
+ assert.equal(audit.checks.methodDiagnostics.includedFlagsMatch,true);
+ assert.equal(audit.checks.methodDiagnostics.selectionFlagsAuthoritative,false);
+ assert.equal(audit.recoverable,false);
+ await assert.rejects(recoverOrder(id,uid,s,api,undefined,now),/RECOVERY_LINK_UNVERIFIED/);
+ for(const invalid of [
+  rows.map((r,i)=>i===0?{...r,isIncluded:true}:r),
+  rows.map((r,i)=>i===0?{...r,isIncluded:'false'}:r),
+  rows.map((r,i)=>i===0?{...r,isIncluded:undefined}:r),
+  rows.map((r,i)=>i===0?{...r,IsIncluded:true}:r),
+  rows.map((r,i)=>i===0?{...r,id:999}:r),
+  rows.map((r,i)=>i===0?{...r,name:'unknown'}:r),
+  rows.map((r,i)=>i===0?{...r,isOnline:false}:r),
+  rows.map((r,i)=>i===4?{...r,isIncluded:false}:r),
+  [rows[0],...rows.slice(0,4)],
+  rows.slice(1)
+ ]){
+  detail.paymentMethods=invalid;
+  assert.equal((await auditOrder(id,uid,s,api,undefined,now,true)).recoverable,false);
+  await assert.rejects(recoverOrder(id,uid,s,api,undefined,now,true),/RECOVERY_LINK_UNVERIFIED/);
+ }
+ assert.deepEqual(s.docs,before);
+ detail.paymentMethods=rows;
+ const confirmed=await auditOrder(id,uid,s,api,undefined,now,true);
+ assert.equal(confirmed.checks.methodDiagnostics.result,'included-only-expected-method');
+ assert.equal(confirmed.recoverable,true);
+ const recovery=await recoverOrder(id,uid,s,api,undefined,now,true);
+ assert.equal(recovery.orderId,id);assert.equal(recovery.status,'pending');
+ assert.equal(await s.get('sandboxWallets',uid),null);
+ await assert.rejects(settle(id,uid,null,s,api),/PROVIDER_ORDER_MISMATCH/);
+ const pair=await Promise.all([settle(id,uid,null,s,api,true),settle(id,null,9443,s,api,true)]);
+ assert.equal(pair.filter(x=>x.duplicate===false).length,1);
+ assert.equal((await s.get('sandboxWallets',uid)).data.balanceMinor,3000);
+});
+
+test('single method with explicitly excluded or non-online flag cannot settle',async()=>{
+ const x=await setup();x.setTx([x.paid]);
+ for(const flag of [{isIncluded:false},{isIncluded:'true'},{isOnline:false},{IsIncluded:false}]){
+  x.link.paymentMethods=[{id:7,name:'ون باي - تجريبي',...flag}];
+  await assert.rejects(settle(x.id,uid,null,x.s,x.api,true),/PROVIDER_ORDER_MISMATCH/);
+ }
+ assert.equal(await x.s.get('sandboxWallets',uid),null);
+});
