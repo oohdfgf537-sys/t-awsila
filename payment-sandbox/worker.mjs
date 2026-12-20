@@ -9,7 +9,7 @@ const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300],recover:[4,30]});
-const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/archive-expired-order','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
 const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
 const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
@@ -298,8 +298,8 @@ async function inspectOrder(id,uid,s,api,providedId,now=Date.now(),diagnostic=fa
   if(!ORDER.test(id||''))fail('INVALID_ORDER');
   const found=await s.get('sandboxOrders',id),o=found?.data;
   if(!o||o.uid!==uid)fail('ORDER_NOT_FOUND',404);
-  if(!['creating','pending','credited'].includes(o.status)||!AMOUNTS.has(o.amountMinor)||o.currency!=='LYD'||!positiveId(o.paymentMethodId)||!Number.isSafeInteger(o.createdAt)||!Number.isSafeInteger(o.expiresAt)||o.expiresAt!==o.createdAt+3600000)fail('INVALID_ORDER_STATE',409);
-  let linkId=o.linkId??o.providerLinkId??providedId;
+  if(!['creating','pending','credited','expired-archived'].includes(o.status)||!AMOUNTS.has(o.amountMinor)||o.currency!=='LYD'||!positiveId(o.paymentMethodId)||!Number.isSafeInteger(o.createdAt)||!Number.isSafeInteger(o.expiresAt)||o.expiresAt!==o.createdAt+3600000)fail('INVALID_ORDER_STATE',409);
+  let linkId=o.linkId??o.providerLinkId??o.archivedProviderLinkId??providedId;
   if(providedId!==undefined&&(!positiveId(providedId)||linkId!==providedId))fail('PROVIDER_LINK_MISMATCH',409);
   if(!positiveId(linkId)){
     // Documented listing supports exact amount but not order reference.
@@ -369,7 +369,7 @@ export async function auditExpiredOrder(id,uid,s,api,linkId,now=Date.now(),confi
   let result='review-required';
   if(!paginationValid)result='pagination-unverified';
   else if(!stable)result='snapshot-changed';
-  else if(total===0&&zeroUsage&&['creating','pending'].includes(o.status))result='no-successful-transactions-observed';
+  else if(total===0&&zeroUsage&&['creating','pending','expired-archived'].includes(o.status))result='no-successful-transactions-observed';
   else if(total===0)result='payment-state-inconsistent';
   else if(total>1)result='multiple-successful-transactions';
   else result=transactionMatches?'matching-successful-transaction-review-required':'transaction-mismatch';
@@ -379,9 +379,36 @@ export async function auditExpiredOrder(id,uid,s,api,linkId,now=Date.now(),confi
       zeroUsage,transactionMatches:!!transactionMatches},
     diagnosticOnly:true,manualReviewRequired:true,recoverable:false,newOrderAuthorized:false,walletCredited:false,sandboxEnabled:false};
 }
+// Explicit operator approval of this exact expired order must be recorded
+// only after the provider confirms no pending or subsequently payable
+// transaction. Zero successful transactions alone cannot authorize archival.
+// Keep the driver pilot lock pointing to the original order; no new link
+// may be created by this endpoint or as a side effect of archival.
+export async function archiveExpiredOrder(id,uid,s,api,linkId,approvedOrder,now=Date.now()){
+  if(!ORDER.test(id||'')||!positiveId(linkId))fail('INVALID_ORDER');
+  if(approvedOrder!==id)fail('ARCHIVE_APPROVAL_REQUIRED',409);
+  const before=await s.get('sandboxOrders',id);
+  if(!before||before.data.uid!==uid)fail('ORDER_NOT_FOUND',404);
+  if(!['creating','pending','expired-archived'].includes(before.data.status))fail('INVALID_ORDER_STATE',409);
+  const lockId='pilot-'+uid,lock=await s.get('sandboxOrders',lockId);
+  if(!lock||lock.data.uid!==uid||lock.data.orderId!==id)fail('PILOT_LOCK_MISMATCH',409);
+  const audit=await auditExpiredOrder(id,uid,s,api,linkId,now);
+  if(!audit.success||audit.transactionAudit.result!=='no-successful-transactions-observed')fail('ARCHIVE_RECONCILIATION_REQUIRED',409);
+  const latest=await s.get('sandboxOrders',id),currentLock=await s.get('sandboxOrders',lockId);
+  if(!latest||latest.version!==before.version||!currentLock||currentLock.version!==lock.version)fail('ORDER_CONFLICT',409);
+  if(latest.data.status==='expired-archived'){
+    if(latest.data.archivedProviderLinkId!==linkId)fail('PROVIDER_LINK_MISMATCH',409);
+    return {success:true,orderId:id,status:'expired-archived',duplicate:true,pilotLockRetained:true,newOrderAuthorized:false,walletCredited:false,sandboxEnabled:false};
+  }
+  if(!await s.commit([
+    s.write('sandboxOrders',id,{...latest.data,status:'expired-archived',archivedProviderLinkId:linkId,archivedAt:now},latest),
+    s.write('sandboxOrders',lockId,currentLock.data,currentLock)
+  ]))fail('ORDER_CONFLICT',409);
+  return {success:true,orderId:id,status:'expired-archived',duplicate:false,pilotLockRetained:true,newOrderAuthorized:false,walletCredited:false,sandboxEnabled:false};
+}
 export async function recoverOrder(id,uid,s,api,linkId,now,confirmed=false){
   const x=await inspectOrder(id,uid,s,api,linkId,now,false,confirmed);
-  if(x.details.expired)return {status:'expired',orderId:id};
+  if(x.details.expired||x.found.data.status==='expired-archived')return {status:'expired',orderId:id};
   if(!x.safe)fail('RECOVERY_LINK_UNVERIFIED',503);
   const o=x.found.data;
   if(o.status==='credited')fail('ORDER_ALREADY_CREDITED',409);
@@ -603,7 +630,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.13-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.14-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -621,6 +648,16 @@ export default {async fetch(req,e){
       let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
       const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
       return reply(await auditExpiredOrder(input?.orderId,e.PILOT_DRIVER_UID,s,provider(e),input?.linkId,undefined,includedConfirmed(e)));
+    }
+    if(req.method==='POST'&&url.pathname==='/sandbox/archive-expired-order'){
+      await requireTestSecret(req,e);config(e,true);
+      if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
+      let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
+      if(input?.confirmArchive!==true||!ORDER.test(input?.orderId||'')||
+        e.SANDBOX_EXPIRED_ORDER_CONFIRMED!==input.orderId||
+        e.SANDBOX_NEW_PILOT_APPROVED!=='false')fail('ARCHIVE_APPROVAL_REQUIRED',409);
+      const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
+      return reply(await archiveExpiredOrder(input.orderId,e.PILOT_DRIVER_UID,s,provider(e),input.linkId,e.SANDBOX_EXPIRED_ORDER_CONFIRMED));
     }
     if(url.pathname==='/sandbox/methods'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);

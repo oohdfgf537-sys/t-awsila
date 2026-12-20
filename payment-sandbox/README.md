@@ -415,3 +415,19 @@ manual review; pagination inconsistencies and provider failures are never
 treated as zero. Does not return transaction or customer identity details.
 EZONE_INCLUDED_FLAGS_CONFIRMED remains false until the provider confirms the
 meaning of isIncluded. This diagnostic does not require that flag to run.
+
+### Expired-order archival (v1.1.14-sandbox; NOT activation)
+
+Only after Ezone explicitly confirms that no pending or late payment can
+settle on that exact expired link, and the operator separately approves the
+archive, configure SANDBOX_EXPIRED_ORDER_CONFIRMED with the exact old order
+reference. Keep SANDBOX_ENABLED=false and SANDBOX_NEW_PILOT_APPROVED=false.
+The protected POST /sandbox/archive-expired-order requires orderId, linkId,
+and confirmArchive=true. It rechecks the provider, checks the current pilot
+lock points to that order, and atomically archives the isolated sandbox order
+with its lock retained. It does not unlock the pilot, create links, or credit
+wallets. If the lock is absent or different, stop and investigate manually.
+Repeated requests cannot archive twice. Any successful transaction, inconsistent
+pagination, upstream failure or state change prevents archival. The subsequent
+new-pilot rollover is a separate operation requiring separately reviewed code
+and authorization; do not manually remove the lock.

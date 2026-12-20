@@ -103,6 +103,10 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.equal(expiredAudit.newOrderAuthorized,false);assert.equal(expiredAudit.walletCredited,false);
     assert.equal((await run('/sandbox/audit-expired-order',{orderId:order.orderId,linkId:10},disabled,{'X-Test-Secret':'wrong'})).http,401);
     assert.equal((await run('/sandbox/audit-expired-order',{orderId:order.orderId,linkId:10},enabled,{'X-Test-Secret':testSecret})).http,503);
+    const archivePayload={orderId:order.orderId,linkId:10,confirmArchive:true};
+    assert.equal((await run('/sandbox/archive-expired-order',archivePayload,disabled,{'X-Test-Secret':testSecret})).error,'ARCHIVE_APPROVAL_REQUIRED');
+    assert.equal((await run('/sandbox/archive-expired-order',archivePayload,{...disabled,SANDBOX_EXPIRED_ORDER_CONFIRMED:order.orderId,SANDBOX_NEW_PILOT_APPROVED:'true'},{'X-Test-Secret':testSecret})).error,'ARCHIVE_APPROVAL_REQUIRED');
+    assert.equal((await run('/sandbox/archive-expired-order',archivePayload,{...enabled,SANDBOX_EXPIRED_ORDER_CONFIRMED:order.orderId,SANDBOX_NEW_PILOT_APPROVED:'false'},{'X-Test-Secret':testSecret})).http,503);
     assert.deepEqual(docs,beforeExpiredAudit);assert.equal(newLinks,1);assert.equal(creditCommits,0);
     assert.ok(calls.slice(beforeExpiredCalls).filter(x=>x[0]==='https://test.ezonepay.ly'||x[0]==='https://firestore.googleapis.com').every(x=>x[2]==='GET'));
     docs.set(orderKey,savedOrder);link.expiresAt=savedExpiry;

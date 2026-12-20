@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,recoverOrder,expiryCheck} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,archiveExpiredOrder,recoverOrder,expiryCheck} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -374,4 +374,42 @@ test('expired order transaction audit is read-only and distinguishes zero, paid,
  assert.equal(transactionReads,reads);
  upstreamUnavailable=true;await assert.rejects(auditExpiredOrder(id,uid,s,api,27018,now),/PROVIDER_UNAVAILABLE/);
  assert.deepEqual(s.docs,before);
+});
+
+test('expired archival requires exact approval, zero paid evidence and the original pilot lock; never unlocks or credits',async()=>{
+ const s=memory(),id='JAYEK-SBX-'+'9'.repeat(32),now=Date.now(),createdAt=now-7200000;
+ const order={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'creating',createdAt,expiresAt:createdAt+3600000,providerLinkId:27018};
+ const lockId='pilot-'+uid,lockData={uid,orderId:id};
+ await s.commit([s.write('sandboxOrders',id,order,null),s.write('sandboxOrders',lockId,lockData,null)]);
+ const catalog=[{id:103,name:'ون باي - تجريبي',isOnline:true}];
+ const detail={id:27018,orderReference:id,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:catalog,maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:new Date(order.expiresAt).toISOString()};
+ let paid=[],reads=0;
+ const api=async(path,body)=>{assert.equal(body,undefined);reads++;if(path==='/LookUp/paymentMethods')return catalog;
+ if(path==='/payment-link/27018')return detail;
+ if(path.includes('/transactions?'))return {items:paid,totalItems:paid.length,pageNumber:1,pageSize:10,totalPages:Math.ceil(paid.length/10),hasNext:false,hasPrevious:false};
+ throw Error('unexpected route');};
+ const before=structuredClone(s.docs);
+ await assert.rejects(archiveExpiredOrder(id,uid,s,api,27018,'',now),/ARCHIVE_APPROVAL_REQUIRED/);
+ assert.equal(reads,0);
+ await assert.rejects(archiveExpiredOrder(id,other,s,api,27018,id,now),/ORDER_NOT_FOUND/);
+ paid=[{id:9443,amount:30,currency:'LYD',paymentMethodName:'ون باي - تجريبي',paymentType:'Online',paidAt:new Date(createdAt+1000).toISOString()}];
+ await assert.rejects(archiveExpiredOrder(id,uid,s,api,27018,id,now),/ARCHIVE_RECONCILIATION_REQUIRED/);
+ assert.deepEqual(s.docs,before);
+ paid=[];
+ const lockKey='sandboxOrders/'+lockId,savedLock=s.docs.get(lockKey);
+ s.docs.delete(lockKey);
+ await assert.rejects(archiveExpiredOrder(id,uid,s,api,27018,id,now),/PILOT_LOCK_MISMATCH/);
+ s.docs.set(lockKey,savedLock);
+ // Two concurrent operator submissions cannot perform two archival commits.
+ const pair=await Promise.allSettled([archiveExpiredOrder(id,uid,s,api,27018,id,now),archiveExpiredOrder(id,uid,s,api,27018,id,now)]);
+ assert.equal(pair.filter(x=>x.status==='fulfilled'&&x.value.duplicate===false).length,1);
+ const after=await s.get('sandboxOrders',id);
+ assert.equal(after.data.status,'expired-archived');assert.equal(after.data.archivedProviderLinkId,27018);
+ assert.deepEqual((await s.get('sandboxOrders',lockId)).data,lockData);
+ assert.equal((await archiveExpiredOrder(id,uid,s,api,27018,id,now)).duplicate,true);
+ assert.deepEqual(await s.get('sandboxOrders',id),after);
+ assert.equal((await recoverOrder(id,uid,s,api,27018,now)).status,'expired');
+ await assert.rejects(settle(id,uid,null,s,api),/INVALID_ORDER_STATE/);
+ await assert.rejects(createOrder(uid,3000,s,api,'0900000000',true),/ORDER_CONFLICT/);
+ assert.equal(await s.get('sandboxWallets',uid),null);assert.equal(await s.get('sandboxReceipts','9443'),null);
 });
