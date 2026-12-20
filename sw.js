@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v28-admin-notices";
+const CACHE_NAME = "jayek-app-v29-payment-logos";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
@@ -33,7 +33,8 @@ const FILES = [
   "./manifest.webmanifest",
   "./jayek-icon-192.png",
   "./jayek-icon-512.png",
-  "./wallet-withdrawal.js?v=1"
+  "./wallet-withdrawal.js?v=1",
+  "./payment-sandbox/wallet-methods-display.js?v=1"
 ];
 
 self.addEventListener("install", event => {
