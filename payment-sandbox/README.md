@@ -334,3 +334,28 @@ Interpret comparisonResult:
 A valid page with zero items means no successful transactions were returned
 to this key, not proof that an observed checkout was unpaid.
 Keep all activation flags false and do not modify permissions.
+
+## Driver wallet local rehearsal (UI only, payment flags unchanged)
+
+The draft branch wallet-ui.js now offers an explicitly labelled local
+simulation to the selected driver after a successful read-only status check
+returns sandboxEnabled=false. The real payment controls stay hidden and
+disabled. The simulated balance and ledger live only in memory in the
+open dialog; no localStorage, network, Firebase write, provider link, or
+actual sandbox balance is used. Closing the dialog, signing out, switching
+account, or resetting the simulation discards its data.
+
+To rehearse, select 30, 50, 100 or 200 LYD, create a fictional order, confirm
+the simulation, then repeat the confirmation using the dedicated replay
+button. Exactly one ledger entry appears per fictional order, and replay
+does not change the amount. The amount is zero until confirmation; invalid
+amounts, ineligible driver, and inactive dialog cannot credit the simulation.
+This is a UI rehearsal, not evidence of real provider settlement or production
+readiness. Tests exercise the UI with fake DOM/session/network and retain the
+existing full Worker route and duplicate-credit mock tests:
+    node --test payment-sandbox/*.test.mjs
+
+Do not publish or merge the full draft solely to expose this rehearsal.
+No Worker deployment is needed for this UI-only change. Keep
+SANDBOX_ENABLED=false and EZONE_TEST_PHONE_APPROVED=false until the provider
+responds and all required operational checks are confirmed.

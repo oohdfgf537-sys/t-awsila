@@ -8,15 +8,82 @@
   root.append(entry);
   const dialog=document.createElement('dialog');
   dialog.dir='rtl';dialog.style.cssText='width:min(90vw,420px);border:0;border-radius:20px;padding:20px;max-height:85vh;overflow:auto';
-  dialog.innerHTML='<h2>محفظة Ezone Pay التجريبية</h2><p>هذه تجربة فقط. لا تُضاف أي قيمة إلى رصيدك الحقيقي ولا يمكن سحب الرصيد التجريبي.</p><p data-balance aria-live="polite"></p><label>المبلغ التجريبي <select><option value="3000">30 د.ل</option><option value="5000">50 د.ل</option><option value="10000">100 د.ل</option><option value="20000">200 د.ل</option></select></label><p><button class="btn" type="button" data-create>إنشاء رابط الدفع التجريبي</button></p><p><a data-link target="_blank" rel="noopener noreferrer" hidden>فتح رابط الدفع التجريبي</a></p><button class="btn" type="button" data-verify hidden>التحقق من الدفع</button><p data-status role="status"></p><button type="button" data-close>إغلاق</button>';
+  dialog.innerHTML=`<h2 style="margin:0 0 12px">شحن المحفظة عبر Ezone Pay</h2>
+    <p data-status role="status"></p>
+    <section data-real hidden>
+      <p>محفظة تجريبية منفصلة عن الرصيد الحقيقي، ولا يمكن سحب رصيدها.</p>
+      <p data-balance aria-live="polite"></p>
+      <label>المبلغ التجريبي <select><option value="3000">30 د.ل</option><option value="5000">50 د.ل</option><option value="10000">100 د.ل</option><option value="20000">200 د.ل</option></select></label>
+      <p><button class="btn" type="button" data-create disabled>إنشاء رابط الدفع التجريبي</button></p>
+      <p><a data-link target="_blank" rel="noopener noreferrer" hidden>فتح رابط الدفع التجريبي</a></p>
+      <button class="btn" type="button" data-verify hidden disabled>التحقق من الدفع</button>
+    </section>
+    <section data-sim hidden style="border:1px solid #e5d9e1;border-radius:16px;padding:16px;margin:12px 0">
+      <strong>محاكاة محلية — بدون دفع</strong>
+      <p style="font-size:.9em">هذه أرقام وهمية داخل هذه النافذة فقط. لا تُرسل معاملات إلى Ezone Pay ولا تُحفظ في Firebase.</p>
+      <div style="background:#fce8ef;color:#7b184c;border-radius:12px;padding:14px;margin:12px 0">
+        <small>الرصيد في المحاكاة فقط</small>
+        <div data-sim-balance aria-live="polite" style="font-size:1.8em;font-weight:bold">0.00 د.ل</div>
+      </div>
+      <label>قيمة المحاكاة <select data-sim-amount style="width:100%;margin:8px 0;padding:10px"><option value="3000">30 د.ل</option><option value="5000">50 د.ل</option><option value="10000">100 د.ل</option><option value="20000">200 د.ل</option></select></label>
+      <div style="display:grid;gap:8px">
+        <button class="btn" type="button" data-sim-start>إنشاء طلب وهمي</button>
+        <button class="btn" type="button" data-sim-confirm disabled>محاكاة تأكيد الدفع</button>
+        <button type="button" data-sim-replay disabled>اختبار تكرار التأكيد</button>
+      </div>
+      <p data-sim-status role="status"></p>
+      <h3 style="font-size:1em;margin-bottom:6px">سجل المحاكاة</h3>
+      <div data-sim-history style="white-space:pre-wrap;font-size:.9em"></div>
+      <p><button type="button" data-sim-reset>تصفير المحاكاة</button></p>
+    </section>
+    <button type="button" data-close>إغلاق</button>`;
   document.body.append(dialog);
   const q=s=>dialog.querySelector(s),status=q('[data-status]'),bal=q('[data-balance]'),link=q('[data-link]'),verify=q('[data-verify]'),create=q('[data-create]');
   let uid=null,order=null,generation=0,busy=false,enabled=false;
   const session=()=>firebase.auth().currentUser;
   const active=()=>session()?.uid===uid&&dialog.open;
+  // Simulation is an entirely separate in-memory model. It cannot call
+  // fetch, Firebase, browser storage, or the real sandbox payment functions.
+  const sim=q('[data-sim]'),real=q('[data-real]'),simAmount=q('[data-sim-amount]'),simStart=q('[data-sim-start]'),simConfirm=q('[data-sim-confirm]'),simReplay=q('[data-sim-replay]'),simStatus=q('[data-sim-status]');
+  let simAllowed=false,simPending=null,simLast=null,simSequence=0,simLedger=new Map();
+  const simAmounts=new Set([3000,5000,10000,20000]);
+  const formatMinor=n=>(n/100).toFixed(2)+' د.ل';
+  function renderSimulation(){
+    const total=[...simLedger.values()].reduce((sum,entry)=>sum+entry.amount,0);
+    q('[data-sim-balance]').textContent=formatMinor(total);
+    q('[data-sim-history]').textContent=simLedger.size?[...simLedger.values()].map(x=>'محاكاة '+x.id+' — '+formatMinor(x.amount)+' — تم التأكيد مرة واحدة').join('\n'):'لا توجد عمليات في المحاكاة.';
+    simStart.disabled=!simAllowed||!!simPending;
+    simAmount.disabled=!simAllowed||!!simPending;
+    simConfirm.disabled=!simAllowed||!simPending;
+    simReplay.disabled=!simAllowed||!simLast||!!simPending;
+  }
+  function clearSimulation(){simPending=null;simLast=null;simSequence=0;simLedger=new Map();simStatus.textContent='';renderSimulation();}
+  const canSimulate=()=>simAllowed&&active()&&!enabled;
+  simStart.onclick=()=>{
+    if(!canSimulate()||simPending)return;
+    const amount=Number(simAmount.value);
+    if(!simAmounts.has(amount)){simStatus.textContent='اختر مبلغاً صحيحاً.';return;}
+    simPending={id:'SIM-'+(++simSequence),amount};
+    simStatus.textContent='طلب وهمي بانتظار التأكيد. لم يُضف أي رصيد.';
+    renderSimulation();
+  };
+  function confirmSimulation(item){
+    if(simLedger.has(item.id)){simStatus.textContent='تم منع التكرار. لم يتغير رصيد المحاكاة.';return;}
+    simLedger.set(item.id,item);simStatus.textContent='تمت إضافة '+formatMinor(item.amount)+' إلى المحاكاة فقط.';
+  }
+  simConfirm.onclick=()=>{
+    if(!canSimulate()||!simPending)return;
+    const item=simPending;simPending=null;simLast=item;confirmSimulation(item);renderSimulation();
+  };
+  simReplay.onclick=()=>{
+    if(!canSimulate()||!simLast||simPending)return;
+    confirmSimulation(simLast);renderSimulation();
+  };
+  q('[data-sim-reset]').onclick=()=>{if(canSimulate())clearSimulation();};
+
   const storageKey=()=> 'jayek-sandbox-order:'+uid;
   function setBusy(v){busy=v;create.disabled=v||!enabled||!!order;verify.disabled=v||!enabled;q('select').disabled=v||!enabled;}
-  function reset(){generation++;uid=null;order=null;enabled=false;link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();}
+  function reset(){generation++;uid=null;order=null;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();}
   async function call(path,data={},expected=session()?.uid){
     const current=session();if(!current||current.uid!==expected)throw Error('تغير الحساب');
     const token=await current.getIdToken();
@@ -43,13 +110,17 @@
       const r=await call('status',{},uid);
       if(g!==generation||!active())return;
       enabled=r.driverEligible===true&&r.sandboxEnabled===true;
-      if(!enabled){status.textContent='الشحن التجريبي معطّل حالياً حتى اكتمال التحقق.';return;}
-      restore();await balance();
+      if(!enabled){
+        status.textContent='الشحن التجريبي معطّل حالياً حتى اكتمال التحقق.';
+        if(r.driverEligible===true&&r.sandboxEnabled===false){simAllowed=true;sim.hidden=false;renderSimulation();}
+        return;
+      }
+      real.hidden=false;restore();await balance();
     }catch(e){if(active())status.textContent=e.message;}
     finally{if(g===generation)setBusy(false);}
   };
   q('[data-close]').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{generation++;setBusy(false);});
+  dialog.addEventListener('close',()=>{generation++;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearSimulation();setBusy(false);});
   create.onclick=async()=>{
     if(!active()||!enabled||busy||order)return;
     const g=generation;setBusy(true);status.textContent='جارٍ إنشاء الرابط...';
@@ -81,6 +152,6 @@
   firebase.auth().onAuthStateChanged(async u=>{
     const g=++authGeneration;entry.hidden=true;reset();
     if(!u)return;
-    try{const r=await call('status',{},u.uid);if(g===authGeneration&&session()?.uid===u.uid&&r.driverEligible===true){entry.textContent=r.sandboxEnabled===true?'Ezone Pay — محفظة تجريبية':'Ezone Pay — تجربة معطلة';entry.hidden=false;}}catch{}
+    try{const r=await call('status',{},u.uid);if(g===authGeneration&&session()?.uid===u.uid&&r.driverEligible===true){entry.textContent=r.sandboxEnabled===true?'Ezone Pay — محفظة تجريبية':'Ezone Pay — محاكاة (الدفع معطّل)';entry.hidden=false;}}catch{}
   });
 })();
