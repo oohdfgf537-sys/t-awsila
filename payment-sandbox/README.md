@@ -299,3 +299,38 @@ created link while payment method lookup succeeds is consistent with missing
 access or isolation, but the status alone does not establish the cause.
 Never broaden credentials, credit the historical link, or enable payments
 to resolve this diagnostic. Repeat the same audit command after deploying.
+
+### v1.1.8 comparison with the API-created control link
+
+EzonePay v1.4.0 PaymentLinkController documents GET
+/payment-link/{paymentLinkId} and GET /payment-link/{paymentLinkId}/transactions
+with PageNumber and PageSize. The existing audit used those exact paths.
+The operator observed 404 for the manual link detail (26982), 200 for
+transactions, and 200 for the method list. HTTP 200 alone does not establish
+a paid transaction, and the documentation does not establish that the
+manual link is outside this key's scope. The previously API-created link
+26976 is a known historical control (its successful transaction was observed
+in the earlier test). Both links may now be expired. Do not create another
+or modify the links merely to debug their reads.
+
+The same /sandbox/audit-26982 diagnostic now reads both fixed IDs, the
+two corresponding successful-transaction pages and the payment-method
+lookup (five GETs only). It reports sanitized manual/control summaries:
+status, exact ID match, pagination validity, item count, total count,
+hasNext, and whether a single transaction matches the expected test amount,
+currency and method. No customer values or raw provider payloads are returned.
+The control is comparison evidence only; even a positive control never
+substitutes for missing manual details or grants wallet credit.
+
+Interpret comparisonResult:
+- manual-detail-not-found-control-readable: the documented detail route works
+  for the API-created control; manual link visibility differs. Ask Ezone
+  to identify the cause (scope, deletion, account or other visibility).
+- both-details-not-found: inconclusive; Ezone must verify the historical IDs
+  and access. Do not substitute another undocumented endpoint.
+- both-details-readable: evaluate the manual transaction and phone checks.
+- control-detail-not-found-manual-readable or inconclusive: inspect the
+  per-request status and shape indicators; no conclusion about permissions.
+A valid page with zero items means no successful transactions were returned
+to this key, not proof that an observed checkout was unpaid.
+Keep all activation flags false and do not modify permissions.

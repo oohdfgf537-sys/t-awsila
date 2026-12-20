@@ -300,34 +300,56 @@ async function audit26982(req,e){
   await requireTestSecret(req,e);
   config(e,true);
   if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
-  // Fixed historical dashboard link only. No caller-selected ID, OAuth,
-  // Firestore reads/writes, payment creation or settlement are possible here.
-  const id=26982,expected=3000;
+  // Two fixed historical links, one from dashboard and one from API.
+  // No caller-selected IDs, OAuth, Firestore or settlement.
+  const id=26982,controlId=26976,expected=3000;
   const read=async path=>{
     try{
       const r=await requestJSON(EZONE+path,{method:'GET',headers:{'X-API-Key':e.EZONE_API_KEY,Accept:'application/json'}});
       return {status:r.status,data:r.status===200?r.data:null,error:null};
     }catch(err){return {status:null,data:null,error:err instanceof Fault&&err.message==='INVALID_UPSTREAM_RESPONSE'?'INVALID_RESPONSE':'UPSTREAM_UNAVAILABLE'};}
   };
-  const [detail,transactions,methods]=await Promise.all([
-    read('/payment-link/'+id),read('/payment-link/'+id+'/transactions?PageNumber=1&PageSize=10'),read('/LookUp/paymentMethods')
+  const detailPath=id=>'/payment-link/'+id;
+  const txPath=id=>detailPath(id)+'/transactions?PageNumber=1&PageSize=10';
+  const [detail,transactions,methods,controlDetail,controlTransactions]=await Promise.all([
+    read(detailPath(id)),read(txPath(id)),read('/LookUp/paymentMethods'),read(detailPath(controlId)),read(txPath(controlId))
   ]);
   const providerChecks={linkStatus:detail.status,transactionsStatus:transactions.status,methodsStatus:methods.status,
     linkError:detail.error,transactionsError:transactions.error,methodsError:methods.error};
   const link=detail.data,page=transactions.data;
   let methodId=null;
   try{methodId=await testMethod(async()=>methods.data);}catch{}
-
+  function summarize(result,linkId,detailResult){
+    const page=result.data,items=Array.isArray(page?.items)?page.items:null;
+    const total=Number.isSafeInteger(page?.totalItems)&&page.totalItems>=0?page.totalItems:null;
+    const hasNext=typeof page?.hasNext==='boolean'?page.hasNext:null;
+    const shapeValid=items!==null&&total!==null&&hasNext!==null&&total>=items.length&&items.length<=10&&
+      (hasNext?total>items.length:total===items.length);
+    const onePaid=shapeValid&&items.length===1&&total===1&&hasNext===false;
+    const t=onePaid?items[0]:null;
+    const expectedTransaction=!!(positiveId(t?.id)&&money(t.amount)===expected&&t.currency==='LYD'&&
+      String(t.paymentType).toLowerCase()==='online'&&t.paymentMethodName===TEST_METHOD_NAME&&Number.isFinite(Date.parse(t.paidAt)));
+    return {linkId,linkStatus:detailResult.status,transactionsStatus:result.status,
+      linkError:detailResult.error,transactionsError:result.error,
+      linkIdMatches:detailResult.data?.id===linkId,
+      paginationValid:shapeValid,returnedItems:items?.length??null,totalItems:total,hasNext,
+      onePaid,transactionMatchesExpected:expectedTransaction};
+  }
+  const manual=summarize(transactions,id,detail),control=summarize(controlTransactions,controlId,controlDetail);
+  let comparisonResult='inconclusive';
+  if(detail.status===404&&controlDetail.status===200&&control.linkIdMatches)comparisonResult='manual-detail-not-found-control-readable';
+  else if(detail.status===404&&controlDetail.status===404)comparisonResult='both-details-not-found';
+  else if(detail.status===200&&controlDetail.status===200&&manual.linkIdMatches&&control.linkIdMatches)comparisonResult='both-details-readable';
+  else if(detail.status===200&&manual.linkIdMatches&&controlDetail.status===404)comparisonResult='control-detail-not-found-manual-readable';
   const linkMatches=link?.id===id&&money(link.amount)===expected&&link.currency==='LYD';
   const methodRestricted=methodId===103&&restrictedLink(link,methodId);
-  const onePaid=Array.isArray(page?.items)&&page.items.length===1&&page.totalItems===1&&page.hasNext===false;
+  const onePaid=manual.onePaid;
   const t=onePaid?page.items[0]:null;
-  const paymentVerified=linkMatches&&onePaid&&positiveId(t?.id)&&money(t.amount)===expected&&t.currency==='LYD'&&
-    String(t.paymentType).toLowerCase()==='online'&&t.paymentMethodName===TEST_METHOD_NAME&&Number.isFinite(Date.parse(t.paidAt));
+  const paymentVerified=linkMatches&&manual.transactionMatchesExpected;
   const expectedPhone=comparablePhone(e.EZONE_TEST_CUSTOMER_PHONE),actualPhone=comparablePhone(t?.customerPhoneNumber);
   const phoneMatches=!!expectedPhone&&!!actualPhone&&expectedPhone===actualPhone;
   return {success:paymentVerified&&methodRestricted&&phoneMatches,paymentLinkId:id,expectedAmountMinor:expected,currency:'LYD',
-    paymentVerified,methodRestricted,onePaid,phoneMatches,phoneAvailable:!!actualPhone,providerChecks,
+    paymentVerified,methodRestricted,onePaid,phoneMatches,phoneAvailable:!!actualPhone,providerChecks,manual,control,comparisonResult,
     testPhoneApprovalRecorded:phoneApproved(e),walletCreditEligible:false,walletCredited:false,sandboxEnabled:false,diagnosticOnly:true};
 }
 async function preflight(req,e){
@@ -346,7 +368,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.7-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.8-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
