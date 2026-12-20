@@ -81,6 +81,15 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.equal((await run('/sandbox/balance')).balanceMinor,0);
     const order=await run('/sandbox/create',{amountMinor:3000});assert.equal(order.http,200);assert.equal(order.amountMinor,3000);assert.equal(newLinks,1);
     const audit=await run('/sandbox/audit-order',{orderId:order.orderId},disabled,{'X-Test-Secret':testSecret});assert.equal(audit.diagnosticOnly,true);assert.equal(audit.checks.methodRestricted,true);assert.equal(audit.walletCredited,false);assert.equal(newLinks,1);
+    const originalMethods=link.paymentMethods, beforeAudit=structuredClone(docs);
+    link.paymentMethods=[{id:103,name:'ون باي - تجريبي',isSelected:true},...Array.from({length:4},(_,i)=>({id:i+1,isSelected:false}))];
+    const blocked=await run('/sandbox/audit-order',{orderId:order.orderId},disabled,{'X-Test-Secret':testSecret});
+    assert.equal(blocked.checks.methodDiagnostics.result,'multiple-methods-unverified');
+    assert.equal(blocked.checks.methodDiagnostics.entries.length,5);assert.equal(blocked.recoverable,false);
+    assert.equal(blocked.walletCredited,false);assert.equal(blocked.sandboxEnabled,false);
+    assert.equal((await run('/sandbox/audit-order',{orderId:order.orderId},disabled,{'X-Test-Secret':'wrong'})).http,401);
+    assert.deepEqual(docs,beforeAudit);assert.equal(newLinks,1);assert.equal(creditCommits,0);
+    link.paymentMethods=originalMethods;
     assert.equal((await run('/sandbox/create',{amountMinor:3000})).http,429);assert.equal(newLinks,1);
     assert.equal((await run('/sandbox/verify',{orderId:order.orderId})).status,'pending');
     paid=[{id:11,amount:30,currency:'LYD',paymentType:'Online',paymentMethodName:'ون باي - تجريبي',paidAt:new Date().toISOString()}];

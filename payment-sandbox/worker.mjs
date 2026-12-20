@@ -182,6 +182,64 @@ function restrictedLink(link,methodId){
     link.paymentMethods[0]?.id===methodId&&
     (link.paymentMethods[0]?.name===undefined||link.paymentMethods[0]?.name===TEST_METHOD_NAME);
 }
+// v1.4.0 documents IncludedPaymentMethods on the request, but does not
+// define selection flags on PaymentMethodsResponseDto. Never infer an
+// allowlist from those undocumented fields or from the merchant catalog.
+const METHOD_DIAGNOSTIC_FIELDS=[
+  'isEnabled','enabled','isActive','active','isSelected','selected',
+  'isIncluded','included','isExcluded','excluded','isAvailable','available',
+  'isAllowed','allowed','isOnline','online','isDisabled','disabled',
+  'isChecked','checked','isVisible','visible','isRestricted','restricted'
+];
+function diagnosticFlags(row){
+  if(!row||typeof row!=='object'||Array.isArray(row))return {};
+  const result={};
+  for(const field of METHOD_DIAGNOSTIC_FIELDS){
+    for(const key of [field,field[0].toUpperCase()+field.slice(1)]){
+      if(Object.hasOwn(row,key))result[key]=typeof row[key]==='boolean'?row[key]:'non-boolean';
+    }
+  }
+  return result;
+}
+function diagnosticIds(row,key,methodId){
+  if(!Object.hasOwn(row??{},key))return undefined;
+  const list=row[key];
+  if(!Array.isArray(list)||list.length>100||!list.every(positiveId))return {valid:false};
+  return {valid:true,count:list.length,containsExpected:list.includes(methodId),onlyExpected:list.length===1&&list[0]===methodId};
+}
+export function methodDiagnostics(link,methodId,catalog){
+  const rows=link?.paymentMethods;
+  const valid=Array.isArray(rows),bounded=valid&&rows.length<=100;
+  const catalogBounded=Array.isArray(catalog)&&catalog.length<=100;
+  const catalogIds=new Set(catalogBounded?catalog.filter(x=>positiveId(x?.id)).map(x=>x.id):[]);
+  const ids=bounded?rows.filter(x=>positiveId(x?.id)).map(x=>x.id):[];
+  const unique=ids.length===new Set(ids).size;
+  const allIdsValid=bounded&&ids.length===rows.length&&unique;
+  const exactCatalogSet=allIdsValid&&catalogBounded&&ids.length===catalogIds.size&&ids.every(id=>catalogIds.has(id));
+  const entries=bounded?rows.map(row=>({
+    id:positiveId(row?.id)?row.id:null,
+    expectedId:row?.id===methodId,
+    expectedName:row?.name===TEST_METHOD_NAME,
+    inMerchantCatalog:catalogBounded&&catalogIds.has(row?.id),
+    flags:diagnosticFlags(row)
+  })):[];
+  const declaredLists={};
+  for(const key of ['includedPaymentMethods','IncludedPaymentMethods','excludedPaymentMethods','ExcludedPaymentMethods']){
+    const evidence=diagnosticIds(link,key,methodId);
+    if(evidence!==undefined)declaredLists[key]=evidence;
+  }
+  return {
+    result:restrictedLink(link,methodId)?'single-expected-method':
+      !valid?'missing-method-list':!bounded?'oversized-method-list':
+      !allIdsValid?'invalid-or-duplicate-method-ids':
+      rows.length===0?'empty-method-list':
+      rows.length>1?'multiple-methods-unverified':'unexpected-method',
+    expectedMethodId:methodId,merchantCatalogCount:catalogBounded?catalog.length:null,
+    detailMatchesMerchantCatalog:exactCatalogSet,expectedIdCount:ids.filter(id=>id===methodId).length,
+    entries,declaredLists,
+    selectionFlagsAuthoritative:false
+  };
+}
 function validLink(link){
   try{const u=new URL(link);return u.origin==='https://dlink.ezonepay.ly'&&!u.username&&!u.password&&/^\/[A-Za-z0-9_-]+$/.test(u.pathname)&&!u.search&&!u.hash;}catch{return false;}
 }
@@ -201,7 +259,7 @@ function orderMatches(link,id,o,linkId){
   return positiveId(link?.id)&&link.id===linkId&&link.orderReference===id&&money(link.amount)===o.amountMinor&&link.currency==='LYD'&&validLink(link.link);
 }
 function usageRestricted(link){return link?.maxUsageCount===1||link?.maxUsageCount==='1';}
-async function inspectOrder(id,uid,s,api,providedId,now=Date.now()){
+async function inspectOrder(id,uid,s,api,providedId,now=Date.now(),diagnostic=false){
   if(!ORDER.test(id||''))fail('INVALID_ORDER');
   const found=await s.get('sandboxOrders',id),o=found?.data;
   if(!o||o.uid!==uid)fail('ORDER_NOT_FOUND',404);
@@ -221,7 +279,7 @@ async function inspectOrder(id,uid,s,api,providedId,now=Date.now()){
     if(!complete||matches.length!==1||!positiveId(matches[0]?.id))fail('PROVIDER_LINK_NOT_UNIQUE',503);
     linkId=matches[0].id;
   }
-  const detail=await api('/payment-link/'+linkId),currentMethod=await testMethod(api);
+  const detail=await api('/payment-link/'+linkId),catalog=await api('/LookUp/paymentMethods'),currentMethod=await testMethod(async()=>catalog);
   const details={
     orderState:o.status,linkId,referenceMatches:detail?.orderReference===id,
     exactLinkMatches:orderMatches(detail,id,o,linkId),
@@ -230,6 +288,7 @@ async function inspectOrder(id,uid,s,api,providedId,now=Date.now()){
     methodCount:Array.isArray(detail?.paymentMethods)?detail.paymentMethods.length:null,
     methodEntryHasId:positiveId(detail?.paymentMethods?.[0]?.id),
     methodEntryHasName:typeof detail?.paymentMethods?.[0]?.name==='string',
+    ...(diagnostic?{methodDiagnostics:methodDiagnostics(detail,o.paymentMethodId,catalog)}:{}),
     singleUse:usageRestricted(detail),
     unused:detail?.currentUsageCount===0&&money(detail?.totalAmountPaid)===0,
     enabled:detail?.isEnabled===true,
@@ -240,7 +299,7 @@ async function inspectOrder(id,uid,s,api,providedId,now=Date.now()){
   return {found,detail,details,safe};
 }
 export async function auditOrder(id,uid,s,api,linkId,now){
-  const x=await inspectOrder(id,uid,s,api,linkId,now);
+  const x=await inspectOrder(id,uid,s,api,linkId,now,true);
   return {success:true,orderId:id,checks:x.details,recoverable:x.safe&&x.found.data.status==='creating',diagnosticOnly:true,walletCredited:false,sandboxEnabled:false};
 }
 export async function recoverOrder(id,uid,s,api,linkId,now){
@@ -467,7 +526,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.10-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.11-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));

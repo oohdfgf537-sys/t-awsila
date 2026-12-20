@@ -239,3 +239,49 @@ test('legacy creating without candidate: list exact order reference; expired or 
  rows.push({id:90,orderReference:id});await assert.rejects(auditOrder(id,uid,s,api),/PROVIDER_LINK_NOT_UNIQUE/);
  assert.deepEqual(await s.get('sandboxOrders',id),before);assert.equal(await s.get('sandboxWallets',uid),null);
 });
+
+test('five-method detail: safe diagnosis of catalog and selection flags does not authorize recovery',async()=>{
+ const s=memory(),id='JAYEK-SBX-'+'d'.repeat(32),now=Date.now();
+ const order={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'creating',createdAt:now,expiresAt:now+3600000,providerLinkId:27018};
+ await s.commit([s.write('sandboxOrders',id,order,null)]);
+ const catalog=[103,1,2,3,4].map(id=>({id,name:id===103?'ون باي - تجريبي':'mock-'+id,isOnline:true}));
+ const rows=catalog.map((r,i)=>({...r,isSelected:i===0,IsEnabled:i===0,available:i===0?'private-value':false,unexpectedSecret:'private-value'}));
+ const detail={id:27018,orderReference:id,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:rows,
+  includedPaymentMethods:[103],ExcludedPaymentMethods:[1,2,3,4],maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:new Date(order.expiresAt).toISOString()};
+ const calls=[];
+ const api=async(path,body)=>{assert.equal(body,undefined);calls.push(path);if(path==='/LookUp/paymentMethods')return catalog;if(path==='/payment-link/27018')return detail;throw Error('unexpected route');};
+ const before=structuredClone(s.docs);
+ const audit=await auditOrder(id,uid,s,api,undefined,now);
+ const d=audit.checks.methodDiagnostics;
+ assert.equal(audit.checks.methodRestricted,false);assert.equal(audit.recoverable,false);
+ assert.equal(d.result,'multiple-methods-unverified');assert.equal(d.detailMatchesMerchantCatalog,true);
+ assert.equal(d.expectedIdCount,1);assert.equal(d.expectedMethodId,103);assert.equal(d.selectionFlagsAuthoritative,false);
+ assert.deepEqual(d.entries[0],{id:103,expectedId:true,expectedName:true,inMerchantCatalog:true,flags:{IsEnabled:true,isSelected:true,available:'non-boolean',isOnline:true}});
+ assert.equal(d.entries[1].flags.isSelected,false);assert.equal(d.declaredLists.includedPaymentMethods.onlyExpected,true);
+ assert.equal(d.declaredLists.ExcludedPaymentMethods.containsExpected,false);
+ for(const value of ['private-value','unexpectedSecret','https://dlink','mock-1',uid])assert.ok(!JSON.stringify(audit).includes(value));
+ await assert.rejects(recoverOrder(id,uid,s,api,undefined,now),/RECOVERY_LINK_UNVERIFIED/);
+ await assert.rejects(auditOrder(id,other,s,api),/ORDER_NOT_FOUND/);
+ assert.deepEqual(s.docs,before);
+ assert.ok(calls.every(p=>['/payment-link/27018','/LookUp/paymentMethods'].includes(p)));
+ // A duplicate ID cannot be reported as a complete catalog match.
+ detail.paymentMethods=[rows[0],rows[0]];
+ const duplicate=await auditOrder(id,uid,s,api,undefined,now);
+ assert.equal(duplicate.checks.methodDiagnostics.result,'invalid-or-duplicate-method-ids');
+ assert.equal(duplicate.checks.methodDiagnostics.detailMatchesMerchantCatalog,false);
+ assert.equal(duplicate.recoverable,false);
+ detail.paymentMethods=Array(101).fill(rows[0]);
+ const oversized=await auditOrder(id,uid,s,api,undefined,now);
+ assert.equal(oversized.checks.methodDiagnostics.result,'oversized-method-list');
+ assert.deepEqual(oversized.checks.methodDiagnostics.entries,[]);
+ assert.equal(oversized.recoverable,false);
+});
+
+test('multiple detail methods block settlement even if transaction is valid and flags appear selected',async()=>{
+ const x=await setup();x.setTx([x.paid]);
+ x.link.paymentMethods=[{id:7,name:'ون باي - تجريبي',isSelected:true},{id:8,isSelected:false}];
+ x.link.includedPaymentMethods=[7];
+ await assert.rejects(settle(x.id,uid,null,x.s,x.api),/PROVIDER_ORDER_MISMATCH/);
+ assert.equal(await x.s.get('sandboxWallets',uid),null);
+ assert.equal((await x.s.get('sandboxOrders',x.id)).data.status,'pending');
+});
