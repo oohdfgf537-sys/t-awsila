@@ -12,7 +12,7 @@ test('historical link audit is fixed, read-only, private, and cannot approve pho
   const method={id:103,name:'ون باي - تجريبي',isOnline:true};
   const link={id:26982,amount:30,currency:'LYD',paymentMethods:[method],link:'private-checkout'};
   const paid={id:987,paymentType:'Online',amount:30,currency:'LYD',paymentMethodName:method.name,customerPhoneNumber:'900000000',customerName:'Private Customer',paidAt:new Date().toISOString()};
-  let currentLink=link,items=[paid],hasNext=false,calls=[],unexpected=[];
+  let currentLink=link,items=[paid],hasNext=false,calls=[],unexpected=[],linkStatus=200,transactionsStatus=200;
   const original=globalThis.fetch;
   globalThis.fetch=async(url,opt)=>{
     calls.push(url);
@@ -20,8 +20,8 @@ test('historical link audit is fixed, read-only, private, and cannot approve pho
       assert.equal(opt.method,'GET');
       assert.equal(new URL(url).origin,'https://test.ezonepay.ly');
       if(url.endsWith('/LookUp/paymentMethods'))return Response.json([method]);
-      if(url.endsWith('/payment-link/26982'))return Response.json(currentLink);
-      if(url.endsWith('/payment-link/26982/transactions?PageNumber=1&PageSize=10'))return Response.json({items,totalItems:items.length,hasNext});
+      if(url.endsWith('/payment-link/26982'))return Response.json(linkStatus===200?currentLink:{private:'provider secret body'},{status:linkStatus});
+      if(url.endsWith('/payment-link/26982/transactions?PageNumber=1&PageSize=10'))return Response.json(transactionsStatus===200?{items,totalItems:items.length,hasNext}:{private:'provider secret body'},{status:transactionsStatus});
       throw Error('unexpected endpoint');
     }catch(e){unexpected.push(e);throw e;}
   };
@@ -43,6 +43,10 @@ test('historical link audit is fixed, read-only, private, and cannot approve pho
     items=[{...paid,customerPhoneNumber:null}];assert.equal((await run()).phoneAvailable,false);
     items=[paid];currentLink={...link,paymentMethods:[method,{id:1,name:'ون باي'}]};assert.equal((await run()).methodRestricted,false);
     currentLink={...link,id:123};assert.equal((await run()).paymentVerified,false);
+    linkStatus=404;transactionsStatus=403;
+    const denied=await run();assert.equal(denied.http,200);assert.equal(denied.success,false);
+    assert.equal(denied.providerChecks.linkStatus,404);assert.equal(denied.providerChecks.transactionsStatus,403);assert.equal(denied.providerChecks.methodsStatus,200);
+    assert.equal(denied.walletCredited,false);assert.ok(!JSON.stringify(denied).includes('provider secret body'));
     assert.deepEqual(unexpected,[]);
   }finally{globalThis.fetch=original;}
 });

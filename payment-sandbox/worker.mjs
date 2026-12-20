@@ -302,10 +302,22 @@ async function audit26982(req,e){
   if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
   // Fixed historical dashboard link only. No caller-selected ID, OAuth,
   // Firestore reads/writes, payment creation or settlement are possible here.
-  const api=provider(e),id=26982,expected=3000;
-  const [link,page,methodId]=await Promise.all([
-    api('/payment-link/'+id),api('/payment-link/'+id+'/transactions?PageNumber=1&PageSize=10'),testMethod(api)
+  const id=26982,expected=3000;
+  const read=async path=>{
+    try{
+      const r=await requestJSON(EZONE+path,{method:'GET',headers:{'X-API-Key':e.EZONE_API_KEY,Accept:'application/json'}});
+      return {status:r.status,data:r.status===200?r.data:null,error:null};
+    }catch(err){return {status:null,data:null,error:err instanceof Fault&&err.message==='INVALID_UPSTREAM_RESPONSE'?'INVALID_RESPONSE':'UPSTREAM_UNAVAILABLE'};}
+  };
+  const [detail,transactions,methods]=await Promise.all([
+    read('/payment-link/'+id),read('/payment-link/'+id+'/transactions?PageNumber=1&PageSize=10'),read('/LookUp/paymentMethods')
   ]);
+  const providerChecks={linkStatus:detail.status,transactionsStatus:transactions.status,methodsStatus:methods.status,
+    linkError:detail.error,transactionsError:transactions.error,methodsError:methods.error};
+  const link=detail.data,page=transactions.data;
+  let methodId=null;
+  try{methodId=await testMethod(async()=>methods.data);}catch{}
+
   const linkMatches=link?.id===id&&money(link.amount)===expected&&link.currency==='LYD';
   const methodRestricted=methodId===103&&restrictedLink(link,methodId);
   const onePaid=Array.isArray(page?.items)&&page.items.length===1&&page.totalItems===1&&page.hasNext===false;
@@ -315,7 +327,7 @@ async function audit26982(req,e){
   const expectedPhone=comparablePhone(e.EZONE_TEST_CUSTOMER_PHONE),actualPhone=comparablePhone(t?.customerPhoneNumber);
   const phoneMatches=!!expectedPhone&&!!actualPhone&&expectedPhone===actualPhone;
   return {success:paymentVerified&&methodRestricted&&phoneMatches,paymentLinkId:id,expectedAmountMinor:expected,currency:'LYD',
-    paymentVerified,methodRestricted,onePaid,phoneMatches,phoneAvailable:!!actualPhone,
+    paymentVerified,methodRestricted,onePaid,phoneMatches,phoneAvailable:!!actualPhone,providerChecks,
     testPhoneApprovalRecorded:phoneApproved(e),walletCreditEligible:false,walletCredited:false,sandboxEnabled:false,diagnosticOnly:true};
 }
 async function preflight(req,e){
@@ -334,7 +346,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.6-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.7-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
