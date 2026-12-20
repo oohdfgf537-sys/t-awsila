@@ -187,3 +187,65 @@ referrer or remove restrictions globally. If DRIVER_PROFILE_READ_FAILED or
 STAFF_CHECK_FAILED appears, review the deployed (not just repository) rules
 and token provider. The actual failure must be observed after deployment;
 the diagnostic changes and token refresh alone do not establish the cause.
+
+## Controlled 30 LYD pilot checklist (after real driver status passes)
+
+Operator state: the selected driver has passed the read-only status check.
+The configured phone has NOT yet been confirmed by Ezone Pay. Keep
+EZONE_TEST_PHONE_APPROVED=false and SANDBOX_ENABLED=false. Do not assume that
+a personal phone, a phone from a historical test transaction, or a successful
+API response proves authorization for this test. Ask the provider to confirm
+the configured phone is authorized for its test environment (or supply a
+synthetic test phone); share no credentials in chat or source control.
+
+Edge binding: use Wrangler >=4.36.0 with the reviewed wrangler.toml. Before
+deploying, verify the signed-in Cloudflare account, worker name jayek-payment,
+and that namespace 580103 is reserved exclusively for this Worker. The
+manifest keeps dashboard variables and fixes both activation flags to false.
+Do not use a different worker or a production environment. After deployment
+recheck the flags and run the read-only preflight:
+```powershell
+$s = Read-Host "Enter PAYMENT_TEST_SECRET" -AsSecureString
+$k = [System.Net.NetworkCredential]::new("",$s).Password
+Invoke-RestMethod -Uri "https://jayek-payment.oohdfgf537.workers.dev/sandbox/preflight" -Method Post -Headers @{"X-Test-Secret"=$k} | ConvertTo-Json -Depth 10
+Remove-Variable k,s -ErrorAction SilentlyContinue
+```
+Require success=true, testMethodId=103, both webhook checks true, and
+activationChecks.edgeRateLimiterConfigured=true. The phone approval should
+remain false until provider confirmation. The edge counter is approximate
+and per Cloudflare location; do not represent it as an exact global limit.
+The sandbox Firestore per-driver counters provide the strict operation caps.
+
+Local rehearsal (safe, no credentials or external calls):
+```sh
+node --test payment-sandbox/*.test.mjs
+```
+pilot-flow.test.mjs exercises the full Worker HTTP routes with generated
+credentials, mocked Google/Ezone transport, and in-memory conditional writes.
+It checks the disabled preflight and blocked payment routes, one 30 LYD
+sandbox-only link (method 103), second creation rate limit, pending state,
+invalid signature, blocked signed callback while disabled, simultaneous
+signed callback and authenticated verification, one receipt, one credit of
+3000 minor units, and replay without any additional credit. Production
+identity/profile requests are read-only, all commits go to fake sandbox
+documents, and no network request is performed.
+
+Future live sandbox-only rehearsal (NOT authorized by this checklist):
+1. Record provider phone approval and rerun the read-only preflight with
+   activationConfigReady=true and sandboxEnabled=false. Confirm actual
+   driver eligibility, deployed edge binding, dedicated Firebase IAM
+   separation, and the signed webhook. Obtain explicit permission before
+   enabling the sandbox flag. Keep live payment paths permanently disabled.
+2. Use the isolated pilot UI in the draft branch, not production wallet
+   controls. Read the initial sandbox balance B. Create exactly one 30 LYD
+   order; verify the checkout visibly offers only the provider test method.
+   Stop if it offers a real payment method or requests real funds.
+3. Pay with provider-approved test credentials only. Wait for signed callback
+   or manual verification. Confirm exactly one receipt and a balance of
+   B + 3000 minor units in the sandbox project. Verify again and confirm
+   duplicate=true and identical balance. If a creation result is ambiguous,
+   inspect the existing sandbox order; do not blindly create another link.
+4. Disable SANDBOX_ENABLED after the controlled run. Confirm no production
+   write, no unexpected orders, and no live payment activation. Keep PR 58
+   draft until all evidence is reviewed. Record only non-sensitive outcomes,
+   never provider keys, Firebase tokens, phone numbers or checkout links.
