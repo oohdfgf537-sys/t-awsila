@@ -3,22 +3,34 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const script=readFileSync(new URL('./wallet-ui.js',import.meta.url),'utf8');
-function setup({eligible=true,enabled=false}={}){
+function setup({eligible=true,enabled=false,failCreate=false,badLink=false,shared=new Map(),locks=true}={}){
  const nodes=new Map(),requests=[],created=[];
  const node=()=>({hidden:false,disabled:false,textContent:'',style:{},children:[],events:{},append(n){this.children.push(n);},removeAttribute(k){delete this[k];},addEventListener(k,fn){this.events[k]=fn;},showModal(){this.open=true;},close(){this.open=false;this.events.close?.();},querySelector(k){if(!nodes.has(k))nodes.set(k,node());return nodes.get(k);}});
  const root=node(),dialog=node(),entry=node(),user={uid:'pilot',getIdToken:async()=> 'fake-token'};
- let authChanged;let reads=0,writes=0;
+ let authChanged;let reads=0,writes=0,paid=false,credited=false,creations=0,fail=false;const id='JAYEK-SBX-'+'a'.repeat(32);
  const auth={currentUser:user,onAuthStateChanged(f){authChanged=f;}};
  const context={document:{getElementById:()=>root,createElement:t=>{if(t==='button')return entry;if(t==='dialog')return dialog;const n=node();n.tag=t;created.push(n);return n;},body:node()},firebase:{auth:()=>auth},
- localStorage:{getItem(){reads++;throw Error('Unexpected restore');},setItem(){writes++;throw Error('Unexpected storage');},removeItem(){writes++;throw Error('Unexpected storage');}},
- fetch:async(url,opt)=>{requests.push(url);assert.equal(opt.method,'POST');if(url.endsWith('/sandbox/methods'))return Response.json({success:true,displayOnly:true,sandboxEnabled:false,walletCredited:false,environment:'sandbox',livePaymentsEnabled:false,methods:[{id:103,name:'ون باي - تجريبي',logoUrl:'https://cdn.ezone.ly/assets/icons/payment/onepay.webp',displayOnly:true},{id:9,name:'طريقة أخرى',logoUrl:'https://evil.test/x.png',displayOnly:true}]});assert.ok(url.endsWith('/sandbox/status'));return Response.json({success:true,driverEligible:eligible,sandboxEnabled:enabled,environment:'sandbox',livePaymentsEnabled:false});},URL,AbortSignal};
+ localStorage:{getItem(k){reads++;return shared.get(k)??null;},setItem(k,v){writes++;shared.set(k,v);}},
+ navigator:locks?{locks:{request:async(k,fn)=>fn()}}:{},confirm:()=>true,
+ fetch:async(url,opt)=>{
+  requests.push(url);assert.equal(opt.method,'POST');assert.equal(opt.headers.Authorization,'Bearer fake-token');
+  const body=JSON.parse(opt.body),route=url.split('/').pop();
+  const reply=o=>Response.json({success:true,environment:'sandbox',livePaymentsEnabled:false,...o});
+  if(route==='methods')return reply({displayOnly:true,sandboxEnabled:false,walletCredited:false,methods:[{id:103,name:'ون باي - تجريبي',logoUrl:'https://cdn.ezone.ly/assets/icons/payment/onepay.webp',displayOnly:true},{id:9,name:'طريقة أخرى',logoUrl:'https://evil.test/x.png',displayOnly:true}]});
+  if(route==='status')return reply({driverEligible:eligible,sandboxEnabled:enabled,walletCredited:false});
+  assert.equal(enabled,true);
+  if(route==='balance')return reply({balanceMinor:credited?3000:0,currency:'LYD'});
+  if(route==='create'){assert.equal(body.amountMinor,3000);creations++;if(failCreate)throw Error('lost response');return reply({orderId:id,amountMinor:3000,currency:'LYD',link:badLink?'https://evil.test/pay':'https://dlink.ezonepay.ly/mock'});}
+  if(route==='verify'){assert.equal(body.orderId,id);if(fail)throw Error('network');if(!paid)return reply({status:'pending'});const duplicate=credited;credited=true;return reply({status:'credited',duplicate});}
+  throw Error('Unexpected request');
+ },URL,AbortSignal};
  vm.runInNewContext(script,context);
- return {nodes,requests,created,entry,dialog,user,auth,authChanged:u=>{auth.currentUser=u;return authChanged(u);},storageCalls:()=>reads+writes,q:k=>nodes.get(k)};
+ return {nodes,requests,created,entry,dialog,user,auth,authChanged:u=>{auth.currentUser=u;return authChanged(u);},storageCalls:()=>reads+writes,pay:()=>{paid=true},failVerify:()=>{fail=true},creations:()=>creations,q:k=>nodes.get(k)};
 }
 test('eligible driver sees only local simulation with disabled real controls',async()=>{
  const t=setup();await t.authChanged(t.user);assert.equal(t.entry.hidden,false);assert.match(t.entry.textContent,/معطّل/);
  await t.entry.onclick();assert.equal(t.q('[data-real]').hidden,true);assert.equal(t.q('[data-sim]').hidden,false);
- assert.equal(t.q('[data-create]').disabled,true);assert.equal(t.q('[data-verify]').disabled,true);assert.equal(t.q('select').disabled,true);assert.equal(t.q('[data-link]').hidden,true);
+ assert.equal(t.q('[data-create]').disabled,true);assert.equal(t.q('[data-verify]').disabled,true);assert.equal(t.q('[data-link]').hidden,true);
  await t.q('[data-create]').onclick();await t.q('[data-verify]').onclick();
  assert.equal(t.storageCalls(),0);assert.equal(t.requests.length,3);assert.ok(t.requests.every(u=>u.endsWith('/sandbox/status')||u.endsWith('/sandbox/methods')));assert.equal(t.created.filter(n=>n.tag==='img').length,1);assert.equal(t.created.find(n=>n.tag==='img').src,'https://cdn.ezone.ly/assets/icons/payment/onepay.webp');assert.ok(t.created.filter(n=>n.tag==='small').every(n=>n.textContent==='غير متاحة للدفع'));
  await t.authChanged(null);assert.equal(t.entry.hidden,true);assert.equal(t.q('[data-sim]').hidden,true);
@@ -54,4 +66,38 @@ test('ineligible driver cannot access simulation even via click handler',async()
  await t.entry.onclick();assert.equal(t.q('[data-sim]').hidden,true);assert.equal(t.q('[data-real]').hidden,true);
  t.q('[data-sim-amount]').value='3000';t.q('[data-sim-start]').onclick();t.q('[data-sim-confirm]').onclick();
  assert.equal(t.q('[data-sim-balance]').textContent,'0.00 د.ل');assert.equal(t.storageCalls(),0);
+});
+
+
+test('actual sandbox UI contract: single 30 LYD, pending, credit, repeat verification, reopen',async()=>{
+ const t=setup({enabled:true});await t.authChanged(t.user);await t.entry.onclick();
+ assert.equal(t.q('[data-create]').disabled,false);
+ await Promise.all([t.q('[data-create]').onclick(),t.q('[data-create]').onclick()]);
+ assert.equal(t.creations(),1);assert.equal(t.q('[data-link]').href,'https://dlink.ezonepay.ly/mock');
+ await t.q('[data-verify]').onclick();assert.match(t.q('[data-status]').textContent,/لم يتم تأكيد/);
+ assert.match(t.q('[data-balance]').textContent,/0.00/);
+ t.pay();await t.q('[data-verify]').onclick();assert.match(t.q('[data-balance]').textContent,/30.00/);
+ assert.match(t.q('[data-audit]').textContent,/الفرق: 30.00/);
+ await t.q('[data-verify]').onclick();assert.match(t.q('[data-status]').textContent,/منع الخادم/);
+ assert.match(t.q('[data-balance]').textContent,/30.00/);assert.equal(t.q('[data-link]').hidden,true);
+ t.dialog.close();await t.entry.onclick();assert.equal(t.q('[data-create]').disabled,true);
+ await t.q('[data-verify]').onclick();assert.equal(t.creations(),1);assert.match(t.q('[data-balance]').textContent,/30.00/);
+});
+for(const options of [{failCreate:true},{badLink:true}]){
+ test('ambiguous or invalid create response blocks further creation including reopen '+JSON.stringify(options),async()=>{
+  const t=setup({enabled:true,...options});await t.authChanged(t.user);await t.entry.onclick();
+  await t.q('[data-create]').onclick();assert.equal(t.creations(),1);assert.equal(t.q('[data-link]').hidden,true);
+  await t.q('[data-create]').onclick();t.dialog.close();await t.entry.onclick();await t.q('[data-create]').onclick();
+  assert.equal(t.creations(),1);assert.equal(t.q('[data-create]').disabled,true);
+ });
+}
+test('no cross-tab lock support: no creation',async()=>{
+ const t=setup({enabled:true,locks:false});await t.authChanged(t.user);await t.entry.onclick();
+ await t.q('[data-create]').onclick();assert.equal(t.creations(),0);
+});
+test('other tab restores existing intent without requesting another payment',async()=>{
+ const shared=new Map(),a=setup({enabled:true,shared}),b=setup({enabled:true,shared});
+ await a.authChanged(a.user);await b.authChanged(b.user);await a.entry.onclick();await b.entry.onclick();
+ await a.q('[data-create]').onclick();await b.q('[data-create]').onclick();
+ assert.equal(a.creations(),1);assert.equal(b.creations(),0);assert.equal(b.q('[data-verify]').disabled,false);
 });

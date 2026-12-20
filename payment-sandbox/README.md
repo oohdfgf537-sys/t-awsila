@@ -379,3 +379,9 @@ The actual catalog contents and images must be checked after deployment;
 mock tests verify only the structure and safety. Keep PR 58 draft and
 activation flags false. Deploy the Worker only if the operator wants to
 test this read-only catalog; the UI is still in the draft branch.
+
+
+### 30 LYD pilot wallet UI (branch only; no deployment)
+The existing driver's wallet dialog uses the v1.1.9-sandbox routes. When disabled it remains simulation-only. When enabled after separate approval, it checks the authenticated driver's eligibility, reads only the isolated balance, requests exactly 3000 LYD minor units, and validates the checkout origin, amount, currency and order ID. An explicit confirmation is required. A browser Web Lock and per-driver persisted intent prevent creating a second link on the same browser; an ambiguous create response or corrupted/legacy record blocks further creation. No token is persisted. The known order is retained after credit so repeated verification shows the server's duplicate result and the isolated balance. Do not clear the stored intent to retry an ambiguous request; reconcile server-side first. Browser storage is not a substitute for server-side receipt/transaction uniqueness; this pilot is limited to a single driver and one device for the approved test.
+
+Run locally: `node --test payment-sandbox/*.test.mjs`. The route-level test uses generated credentials, in-memory Firestore and mocked Ezone responses, including simultaneous signed webhook and manual verification; no real provider or Firebase requests occur. UI tests exercise disabled mode, 30 LYD creation, pending verification, 0→30→30 balance, reopening, duplicate creation, ambiguous response, invalid link and shared browser storage. Keep SANDBOX_ENABLED=false in deployment during review. Live payments remain disabled; do not merge or deploy until explicitly approved.
