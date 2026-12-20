@@ -9,7 +9,7 @@ const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300],recover:[4,30]});
-const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
 const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
 const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
@@ -337,6 +337,48 @@ export async function auditOrder(id,uid,s,api,linkId,now,confirmed=false){
   const x=await inspectOrder(id,uid,s,api,linkId,now,true,confirmed);
   return {success:true,orderId:id,checks:x.details,recoverable:x.safe&&x.found.data.status==='creating',diagnosticOnly:true,walletCredited:false,sandboxEnabled:false};
 }
+// Read successful transactions only. A zero count is an observation, NOT
+// authorization to release the pilot lock, credit a wallet or create a link.
+export async function auditExpiredOrder(id,uid,s,api,linkId,now=Date.now(),confirmed=false){
+  if(!positiveId(linkId))fail('INVALID_LINK_ID');
+  const x=await inspectOrder(id,uid,s,api,linkId,now,true,confirmed),o=x.found.data;
+  if(!x.details.exactLinkMatches||!['explicit-offset-match','utc-wall-clock-match'].includes(x.details.expiry))fail('PROVIDER_ORDER_MISMATCH',409);
+  if(!x.details.expired)fail('ORDER_NOT_EXPIRED',409);
+  const page=await api('/payment-link/'+linkId+'/transactions?PageNumber=1&PageSize=10');
+  // Documented pagination must be internally consistent. No assumption that
+  // an absent field or upstream error means an empty result.
+  const total=page?.totalItems,items=page?.items;
+  const paginationValid=Array.isArray(items)&&Number.isSafeInteger(total)&&total>=0&&
+    items.length===Math.min(total,10)&&page.pageNumber===1&&page.pageSize===10&&
+    page.hasNext===(total>10)&&page.hasPrevious===false&&
+    (page.totalPages===Math.ceil(total/10)||(total===0&&page.totalPages===1));
+  const after=await api('/payment-link/'+linkId),latest=await s.get('sandboxOrders',id);
+  const stable=orderMatches(after,id,o,linkId)&&after.link===x.detail.link&&
+    after.isEnabled===x.detail.isEnabled&&after.maxUsageCount===x.detail.maxUsageCount&&
+    after.currentUsageCount===x.detail.currentUsageCount&&
+    money(after.totalAmountPaid)===money(x.detail.totalAmountPaid)&&
+    expiryCheck(after.expiresAt,o.expiresAt)===x.details.expiry&&
+    latest?.version===x.found.version&&latest?.data?.status===o.status;
+  const zeroUsage=after?.currentUsageCount===0&&money(after?.totalAmountPaid)===0;
+  const single=!!(paginationValid&&total===1),t=single?items[0]:null;
+  const paidAt=Date.parse(t?.paidAt);
+  const transactionMatches=single&&positiveId(t?.id)&&money(t.amount)===o.amountMinor&&
+    t.currency===o.currency&&String(t.paymentType).toLowerCase()==='online'&&
+    t.paymentMethodName===TEST_METHOD_NAME&&Number.isFinite(paidAt)&&
+    paidAt>=o.createdAt-60000&&paidAt<=o.expiresAt+60000;
+  let result='review-required';
+  if(!paginationValid)result='pagination-unverified';
+  else if(!stable)result='snapshot-changed';
+  else if(total===0&&zeroUsage&&['creating','pending'].includes(o.status))result='no-successful-transactions-observed';
+  else if(total===0)result='payment-state-inconsistent';
+  else if(total>1)result='multiple-successful-transactions';
+  else result=transactionMatches?'matching-successful-transaction-review-required':'transaction-mismatch';
+  return {success:paginationValid&&stable,orderId:id,linkId,orderState:o.status,expired:true,
+    expectedAmountMinor:o.amountMinor,currency:o.currency,methodRestricted:x.details.methodRestricted,
+    transactionAudit:{result,paginationValid,snapshotStable:stable,successfulTransactionCount:paginationValid?total:null,
+      zeroUsage,transactionMatches:!!transactionMatches},
+    diagnosticOnly:true,manualReviewRequired:true,recoverable:false,newOrderAuthorized:false,walletCredited:false,sandboxEnabled:false};
+}
 export async function recoverOrder(id,uid,s,api,linkId,now,confirmed=false){
   const x=await inspectOrder(id,uid,s,api,linkId,now,false,confirmed);
   if(x.details.expired)return {status:'expired',orderId:id};
@@ -561,7 +603,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.12-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.13-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -572,6 +614,13 @@ export default {async fetch(req,e){
       let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
       const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
       return reply(await auditOrder(input?.orderId,e.PILOT_DRIVER_UID,s,provider(e),input?.linkId,undefined,includedConfirmed(e)));
+    }
+    if(req.method==='POST'&&url.pathname==='/sandbox/audit-expired-order'){
+      await requireTestSecret(req,e);config(e,true);
+      if(!edgeConfigured(e))fail('ACTIVATION_REQUIREMENTS_MISSING',503);
+      let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
+      const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
+      return reply(await auditExpiredOrder(input?.orderId,e.PILOT_DRIVER_UID,s,provider(e),input?.linkId,undefined,includedConfirmed(e)));
     }
     if(url.pathname==='/sandbox/methods'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);

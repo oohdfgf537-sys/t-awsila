@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,recoverOrder,expiryCheck} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,recoverOrder,expiryCheck} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -337,4 +337,41 @@ test('single method with explicitly excluded or non-online flag cannot settle',a
   await assert.rejects(settle(x.id,uid,null,x.s,x.api,true),/PROVIDER_ORDER_MISMATCH/);
  }
  assert.equal(await x.s.get('sandboxWallets',uid),null);
+});
+
+test('expired order transaction audit is read-only and distinguishes zero, paid, mismatch, pagination and changing snapshot',async()=>{
+ const s=memory(),id='JAYEK-SBX-'+'f'.repeat(32),now=Date.now(),createdAt=now-7200000;
+ const order={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'creating',createdAt,expiresAt:createdAt+3600000,providerLinkId:27018};
+ await s.commit([s.write('sandboxOrders',id,order,null)]);
+ const catalog=[144,141,140,104,103].map(id=>({id,name:id===103?'ون باي - تجريبي':'mock-'+id,isOnline:true}));
+ const detail={id:27018,orderReference:id,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:catalog.map(r=>({...r,isIncluded:r.id===103})),maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:new Date(order.expiresAt).toISOString()};
+ const tx={id:9443,paymentType:'Online',paymentMethodName:'ون باي - تجريبي',amount:30,currency:'LYD',paidAt:new Date(createdAt+1000).toISOString(),customerName:'private-name',customerPhoneNumber:'private-phone'};
+ const makePage=(items,total=items.length)=>({items,totalItems:total,pageNumber:1,pageSize:10,totalPages:Math.ceil(total/10),hasNext:total>10,hasPrevious:false});
+ let page=makePage([]),secondDetail=null,detailReads=0,transactionReads=0,upstreamUnavailable=false;
+ const api=async(path,body)=>{assert.equal(body,undefined);if(path==='/LookUp/paymentMethods')return catalog;
+   if(path==='/payment-link/27018'){detailReads++;return secondDetail&&detailReads===2?secondDetail:detail;}
+   if(path==='/payment-link/27018/transactions?PageNumber=1&PageSize=10'){transactionReads++;if(upstreamUnavailable)throw Error('PROVIDER_UNAVAILABLE');return page;}
+   throw Error('unexpected route');};
+ const before=structuredClone(s.docs);
+ const run=async()=>{detailReads=0;const d=await auditExpiredOrder(id,uid,s,api,27018,now);
+  assert.equal(d.newOrderAuthorized,false);assert.equal(d.manualReviewRequired,true);assert.equal(d.walletCredited,false);
+  assert.equal(d.recoverable,false);assert.equal(d.sandboxEnabled,false);assert.equal(d.methodRestricted,false);
+  assert.deepEqual(s.docs,before);for(const v of ['private-name','private-phone','https://dlink',uid])assert.ok(!JSON.stringify(d).includes(v));return d.transactionAudit;};
+ assert.equal((await run()).result,'no-successful-transactions-observed');
+ page=makePage([tx]);assert.equal((await run()).result,'matching-successful-transaction-review-required');
+ page=makePage([{...tx,amount:31}]);assert.equal((await run()).result,'transaction-mismatch');
+ page=makePage([tx,{...tx,id:9444}]);assert.equal((await run()).result,'multiple-successful-transactions');
+ page=makePage(Array.from({length:10},(_,i)=>({...tx,id:i+1})),11);assert.equal((await run()).result,'multiple-successful-transactions');
+ page={...makePage([]),hasNext:true};assert.equal((await run()).result,'pagination-unverified');
+ page={items:[],totalItems:0};assert.equal((await run()).result,'pagination-unverified');
+ page=makePage([]);secondDetail={...detail,currentUsageCount:1,totalAmountPaid:30};assert.equal((await run()).result,'snapshot-changed');secondDetail=null;
+ detail.currentUsageCount=1;detail.totalAmountPaid=30;assert.equal((await run()).result,'payment-state-inconsistent');
+ detail.currentUsageCount=0;detail.totalAmountPaid=0;
+ const reads=transactionReads;
+ await assert.rejects(auditExpiredOrder(id,other,s,api,27018,now),/ORDER_NOT_FOUND/);
+ await assert.rejects(auditExpiredOrder(id,uid,s,api,27019,now),/PROVIDER_LINK_MISMATCH/);
+ await assert.rejects(auditExpiredOrder(id,uid,s,api,27018,createdAt+1000),/ORDER_NOT_EXPIRED/);
+ assert.equal(transactionReads,reads);
+ upstreamUnavailable=true;await assert.rejects(auditExpiredOrder(id,uid,s,api,27018,now),/PROVIDER_UNAVAILABLE/);
+ assert.deepEqual(s.docs,before);
 });

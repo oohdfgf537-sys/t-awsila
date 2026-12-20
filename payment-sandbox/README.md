@@ -396,3 +396,22 @@ After separate approval to deploy the Worker in disabled mode, use POST /sandbox
 POST /sandbox/recover is available only with active sandbox gates, authenticated approved pilot, matching order reference, ready webhook, and unexpired, unpaid, single-use, enabled provider link of the exact amount/currency and verified sandbox method. It reads the existing link and conditionally saves pending state; it never sends a new payment-link POST or credits a wallet. Expired link returns expired without URL or writes to the order. Verification of a successfully recovered pending order still runs normal receipt/transaction checks. The diagnostic route is read-only and runs while disabled. Current public UI v2 does not expose this recovery route; optional v3 UI mode check must recognize 1.1.10 in a separately reviewed coordinated release. Do not clear a browser's existing creating intent or navigate to a found link before reconciliation.
 
 Run node --test payment-sandbox/*.test.mjs (44 passing in this review, all upstream mock fixtures and no real provider/Firestore actions).
+
+### Expired-order reconciliation (v1.1.13-sandbox; read-only)
+
+After separately approved deployment, keep SANDBOX_ENABLED=false and use the
+operator-authenticated POST /sandbox/audit-expired-order with orderId and
+linkId. Example existing pilot order:
+```json
+{"orderId":"JAYEK-SBX-<existing-order-id>","linkId":27018}
+```
+Requires X-Test-Secret and the configured edge limiter. Verifies the stored
+pilot order and matched provider detail/expiry; reads documented first-page
+successful transactions and rechecks detail and order revision. Never calls
+payment-link/new, writes Firestore, releases a lock or settles a transaction.
+An empty consistent response is only "no-successful-transactions-observed",
+not proof that no pending or future transaction exists. All outcomes require
+manual review; pagination inconsistencies and provider failures are never
+treated as zero. Does not return transaction or customer identity details.
+EZONE_INCLUDED_FLAGS_CONFIRMED remains false until the provider confirms the
+meaning of isIncluded. This diagnostic does not require that flag to run.

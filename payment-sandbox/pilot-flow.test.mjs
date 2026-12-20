@@ -59,7 +59,7 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
         newLinks++;link={id:10,orderReference:b.OrderReference,amount:30,currency:'LYD',link:'https://dlink.ezonepay.ly/mock',paymentMethods:[{id:103,name:'ون باي - تجريبي'}],maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:b.ExpiresAt};return Response.json(link);
       }
       if(u.pathname==='/payment-link/10')return Response.json(link);
-      if(u.pathname==='/payment-link/10/transactions')return Response.json({items:paid,totalItems:paid.length,hasNext:false});
+      if(u.pathname==='/payment-link/10/transactions')return Response.json({items:paid,totalItems:paid.length,hasNext:false,hasPrevious:false,pageNumber:1,pageSize:10,totalPages:Math.ceil(paid.length/10)});
       throw Error('Unexpected provider route');
     }catch(err){unexpected.push(err);throw err;}
   };
@@ -90,6 +90,23 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.equal((await run('/sandbox/audit-order',{orderId:order.orderId},disabled,{'X-Test-Secret':'wrong'})).http,401);
     assert.deepEqual(docs,beforeAudit);assert.equal(newLinks,1);assert.equal(creditCommits,0);
     link.paymentMethods=originalMethods;
+    // Use only a synthetic expired fixture, then restore before normal settlement.
+    const orderKey=ref('sandboxOrders',order.orderId),savedOrder=structuredClone(docs.get(orderKey)),savedExpiry=link.expiresAt;
+    const expiredAt=Date.now()-60000;
+    const expiredDoc=structuredClone(savedOrder);
+    expiredDoc.fields.createdAt.integerValue=String(expiredAt-3600000);
+    expiredDoc.fields.expiresAt.integerValue=String(expiredAt);
+    docs.set(orderKey,expiredDoc);link.expiresAt=new Date(expiredAt).toISOString();
+    const beforeExpiredAudit=structuredClone(docs),beforeExpiredCalls=calls.length;
+    const expiredAudit=await run('/sandbox/audit-expired-order',{orderId:order.orderId,linkId:10},disabled,{'X-Test-Secret':testSecret});
+    assert.equal(expiredAudit.http,200);assert.equal(expiredAudit.transactionAudit.result,'no-successful-transactions-observed');
+    assert.equal(expiredAudit.newOrderAuthorized,false);assert.equal(expiredAudit.walletCredited,false);
+    assert.equal((await run('/sandbox/audit-expired-order',{orderId:order.orderId,linkId:10},disabled,{'X-Test-Secret':'wrong'})).http,401);
+    assert.equal((await run('/sandbox/audit-expired-order',{orderId:order.orderId,linkId:10},enabled,{'X-Test-Secret':testSecret})).http,503);
+    assert.deepEqual(docs,beforeExpiredAudit);assert.equal(newLinks,1);assert.equal(creditCommits,0);
+    assert.ok(calls.slice(beforeExpiredCalls).filter(x=>x[0]==='https://test.ezonepay.ly'||x[0]==='https://firestore.googleapis.com').every(x=>x[2]==='GET'));
+    docs.set(orderKey,savedOrder);link.expiresAt=savedExpiry;
+
     assert.equal((await run('/sandbox/create',{amountMinor:3000})).http,429);assert.equal(newLinks,1);
     assert.equal((await run('/sandbox/verify',{orderId:order.orderId})).status,'pending');
     paid=[{id:11,amount:30,currency:'LYD',paymentType:'Online',paymentMethodName:'ون باي - تجريبي',paidAt:new Date().toISOString()}];
