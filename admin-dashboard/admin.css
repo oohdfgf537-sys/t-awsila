@@ -95,3 +95,26 @@
 #adminPanel .admin-monitor-ride{background:#b51c65}
 #adminPanel #adminMonitorList{margin-top:16px}
 #adminPanel #adminMonitorFit:disabled{opacity:.5;cursor:not-allowed}
+
+#adminPanel .admin-report-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+#adminPanel .admin-report-heading h3{margin:0;font-size:24px}
+#adminPanel .admin-report-heading p,#adminPanel .admin-report-note{margin:6px 0 14px;color:#62586b;font-size:13px;line-height:1.6}
+#adminPanel .admin-report-filters{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:10px 0 16px}
+#adminPanel .admin-report-filters label{flex:1;min-width:min(170px,100%);max-width:360px;color:#534957;font-size:13px;font-weight:700}
+#adminPanel .admin-report-filters select,#adminPanel .admin-report-filters input{margin:5px 0 0}
+#adminPanel .admin-report-filters button,#adminPanel .admin-report-heading button{min-height:42px;padding:10px 15px;border-radius:9px}
+#adminPanel #reportStatus{color:#61556a;font-size:13px}
+#adminPanel .admin-report-charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+#adminPanel .admin-report-chart-row{display:grid;grid-template-columns:47px minmax(0,1fr) 62px;gap:8px;align-items:center;margin:10px 0;font-size:12px;font-variant-numeric:tabular-nums}
+#adminPanel .admin-report-bar{height:9px;border-radius:6px;background:#f0edf4;overflow:hidden;margin:3px 0}
+#adminPanel .admin-report-bar span{display:block;height:100%;background:#b52d73;border-radius:6px}
+#adminPanel .admin-report-bar span.completed{background:#16896a}
+#adminPanel .admin-report-table{overflow-x:auto;border:1px solid #e7e1eb;border-radius:12px;max-width:100%}
+#adminPanel .admin-report-table table{border-collapse:collapse;width:100%;min-width:760px;text-align:right;font-size:13px}
+#adminPanel .admin-report-table th{background:#f3eff5;color:#4c4057;padding:12px;font-weight:700}
+#adminPanel .admin-report-table td{padding:12px;border-top:1px solid #eee9f0;max-width:250px;overflow-wrap:anywhere}
+#adminPanel .admin-report-table tr:nth-child(even){background:#faf9fb}
+#adminPanel .admin-report-pager{display:flex;justify-content:center;align-items:center;gap:14px;margin:14px 0;font-size:13px}
+#adminPanel .admin-report-pager button{background:#ebe4ee;color:#64304f;padding:10px 15px;border-radius:8px}
+#adminPanel .admin-report-pager button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:1000px){#adminPanel .admin-report-charts{grid-template-columns:1fr}}
