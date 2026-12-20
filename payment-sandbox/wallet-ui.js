@@ -7,9 +7,9 @@
   entry.type='button';entry.className='btn';entry.textContent='Ezone Pay — محفظة تجريبية';entry.hidden=true;
   root.append(entry);
   const dialog=document.createElement('dialog');
-  dialog.dir='rtl';dialog.style.cssText='width:min(90vw,420px);border:0;border-radius:20px;padding:20px;max-height:85vh;overflow:auto';
-  dialog.innerHTML=`<h2 style="margin:0 0 12px">شحن المحفظة عبر Ezone Pay</h2>
-    <p data-status role="status"></p>
+  dialog.id='jayekSandboxWallet';dialog.dir='rtl';dialog.style.cssText='width:min(90vw,420px);border:0;border-radius:20px;padding:20px;max-height:85vh;overflow:auto';
+  dialog.innerHTML=`<style>#jayekSandboxWallet [hidden]{display:none!important}</style><h2 style="margin:0 0 12px">شحن المحفظة عبر Ezone Pay</h2>
+    <p data-status role="status"></p><p data-mode aria-live="polite"></p><button type="button" data-refresh>إعادة فحص حالة الخادم</button><p><button type="button" data-simulation hidden>فتح المحاكاة المحلية فقط (بدون دفع)</button></p>
     <section data-real hidden>
       <p>محفظة تجريبية منفصلة عن الرصيد الحقيقي، ولا يمكن سحب رصيدها.</p>
       <p data-balance aria-live="polite"></p>
@@ -109,7 +109,8 @@
   q('[data-sim-reset]').onclick=()=>{if(canSimulate())clearSimulation();};
 
   const storageKey=who=>'jayek-sandbox-order:'+who;
-  const audit=q('[data-audit]'),close=q('[data-close]');
+  const audit=q('[data-audit]'),close=q('[data-close]'),refresh=q('[data-refresh]'),simulation=q('[data-simulation]'),mode=q('[data-mode]');
+  let disabledConfirmed=false;
   const validOrder=id=>typeof id==='string'&&/^JAYEK-SBX-[a-f0-9]{32}$/.test(id);
   function safeLink(value){
     const u=new URL(value);
@@ -130,12 +131,12 @@
   function writeRecord(who,value){localStorage.setItem(storageKey(who),JSON.stringify(value));}
   function setBusy(v){
     busy=v;create.disabled=v||!enabled||!!record||storageBlocked||!Number.isSafeInteger(baseline);
-    verify.disabled=v||!enabled||!order;close.disabled=v;
+    verify.disabled=v||!enabled||!order;close.disabled=v;refresh.disabled=v;simulation.disabled=v||!disabledConfirmed;
     link.hidden=!enabled||v||!order||record?.state!=='pending';
   }
   let baseline=null;
   function reset(){
-    generation++;uid=null;order=null;record=null;baseline=null;storageBlocked=false;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';audit.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();
+    generation++;uid=null;order=null;record=null;baseline=null;storageBlocked=false;enabled=false;disabledConfirmed=false;simulation.hidden=true;mode.textContent='';simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';audit.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();
   }
   async function call(path,data={},expected=session()?.uid){
     const current=session();if(!current||current.uid!==expected)throw Error('تغير الحساب');
@@ -144,7 +145,7 @@
     const r=await fetch(endpoint+'/sandbox/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(28000)});
     const j=await r.json();
     if(r.status===429)throw Error('تم بلوغ حد الطلبات التجريبية. حاول لاحقاً.');
-    if(!r.ok||j.success!==true||j.environment!=='sandbox'||j.livePaymentsEnabled!==false)throw Error('الخدمة التجريبية غير متاحة أو الحساب غير مصرح له.');
+    if(session()?.uid!==expected||!r.ok||j.success!==true||j.environment!=='sandbox'||j.livePaymentsEnabled!==false)throw Error('الخدمة التجريبية غير متاحة أو الحساب غير مصرح له.');
     return j;
   }
   async function balance(who,g){
@@ -161,30 +162,59 @@
     order=record.orderId;link.href=record.link;verify.hidden=false;
     status.textContent=record.state==='credited'?'تم شحن هذه العملية سابقاً. يمكنك إعادة التحقق دون شحن إضافي.':'أكمل الدفع التجريبي ثم تحقق من نفس العملية.';
   }
-  entry.onclick=async()=>{
-    if(!session()||busy)return;reset();uid=session().uid;dialog.showModal();setBusy(true);
-    const g=generation,who=uid;
+  async function checkMode(who){
+    const publicResponse=await fetch(endpoint+'/',{method:'GET',cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
+    const service=await publicResponse.json();
+    if(!publicResponse.ok||service.service!=='JAYEK PAYMENT'||service.version!=='1.1.9-sandbox'||service.environment!=='sandbox'||service.livePaymentsEnabled!==false||typeof service.sandboxEnabled!=='boolean')throw Error('تعذر التحقق من إصدار خادم الدفع أو بيئته.');
+    const r=await call('status',{},who);
+    if(r.driverEligible!==true||r.walletCredited!==false||typeof r.sandboxEnabled!=='boolean')throw Error('حساب السائق غير مصرح له بالاختبار.');
+    if(r.sandboxEnabled!==service.sandboxEnabled)throw Error('حالة الخادم وحالة الحساب غير متطابقتين. أعد الفحص؛ لم يتم إنشاء دفعة.');
+    return r.sandboxEnabled;
+  }
+  async function refreshMode(){
+    if(!active()||busy)return;
+    const g=++generation,who=uid;
+    enabled=false;disabledConfirmed=false;simulation.hidden=true;simAllowed=false;sim.hidden=true;real.hidden=true;
+    clearCatalog();clearSimulation();order=null;record=null;baseline=null;storageBlocked=false;link.removeAttribute('href');verify.hidden=true;bal.textContent='';audit.textContent='';mode.textContent='';
+    status.textContent='جارٍ التحقق من الخادم وحساب السائق...';setBusy(true);
     try{
-      const r=await call('status',{},who);
+      const on=await checkMode(who);
       if(g!==generation||!active())return;
-      enabled=r.driverEligible===true&&r.sandboxEnabled===true&&r.walletCredited===false;
-      if(!enabled){
-        status.textContent='الشحن التجريبي معطّل حالياً حتى اكتمال التحقق.';
-        if(r.driverEligible===true&&r.sandboxEnabled===false&&r.walletCredited===false){simAllowed=true;sim.hidden=false;renderSimulation();await loadCatalog(g,who);}
+      if(!on){
+        disabledConfirmed=true;simulation.hidden=false;
+        mode.textContent='خادم Ezone Pay • 1.1.9-sandbox • الشحن معطّل';
+        status.textContent='الشحن التجريبي معطّل على الخادم. أعد الفحص بعد التفعيل؛ لن تُفتح المحاكاة تلقائياً.';
         return;
       }
-      real.hidden=false;restore();
+      mode.textContent='متصل بخادم Ezone Pay • 1.1.9-sandbox • تجريبي فقط';
       const amount=await balance(who,g);
-      if(g===generation&&active()){
-        baseline=amount;
-        if(!globalThis.navigator?.locks){storageBlocked=true;status.textContent='المتصفح لا يدعم قفل الطلبات الآمن؛ لا يمكن إنشاء عملية جديدة.';}
-      }
-    }catch(e){if(g===generation&&active()){enabled=false;status.textContent=e.message;}}
+      if(g!==generation||!active())return;
+      baseline=amount;enabled=true;real.hidden=false;
+      status.textContent='تم الاتصال بالخادم التجريبي. يمكنك إنشاء عملية واحدة بقيمة 30 ديناراً.';
+      restore();
+      if(!globalThis.navigator?.locks){storageBlocked=true;status.textContent='المتصفح لا يدعم قفل الطلبات الآمن؛ لا يمكن إنشاء عملية جديدة.';}
+    }catch(e){if(g===generation&&active()){enabled=false;real.hidden=true;mode.textContent='غير متصل — لا دفع';status.textContent=e.message||'تعذر الاتصال بالخادم. أعد الفحص.';}}
+    finally{if(g===generation)setBusy(false);}
+  }
+  entry.onclick=async()=>{
+    if(!session()||busy||dialog.open)return;
+    reset();uid=session().uid;dialog.showModal();await refreshMode();
+  };
+  refresh.onclick=refreshMode;
+  simulation.onclick=async()=>{
+    if(!active()||busy||!disabledConfirmed)return;
+    const g=generation,who=uid;simAllowed=false;sim.hidden=true;clearSimulation();clearCatalog();setBusy(true);
+    try{
+      const on=await checkMode(who);
+      if(g!==generation||!active())return;
+      if(on){disabledConfirmed=false;simulation.hidden=true;status.textContent='تم تفعيل الخادم. اضغط إعادة فحص حالة الخادم للاتصال بالدفع التجريبي.';return;}
+      simAllowed=true;sim.hidden=false;renderSimulation();await loadCatalog(g,who);
+    }catch{if(g===generation&&active()){disabledConfirmed=false;simulation.hidden=true;status.textContent='تعذر تأكيد حالة التعطيل. أعد الفحص.';}}
     finally{if(g===generation)setBusy(false);}
   };
   close.onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-  dialog.addEventListener('close',()=>{generation++;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();setBusy(false);});
+  dialog.addEventListener('close',()=>{generation++;enabled=false;disabledConfirmed=false;simulation.hidden=true;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();setBusy(false);});
   create.onclick=async()=>{
     if(!active()||!enabled||busy||record||storageBlocked||!Number.isSafeInteger(baseline)||!globalThis.navigator?.locks)return;
     if(!globalThis.confirm('إنشاء عملية تجريبية واحدة بقيمة 30 ديناراً؟'))return;
@@ -195,9 +225,9 @@
       await navigator.locks.request(storageKey(who),async()=>{
         if(g!==generation||!active())return;
         if(readRecord(who)){restore();return;}
-        const check=await call('status',{},who);
+        const check=await checkMode(who);
         if(g!==generation||!active())return;
-        if(check.driverEligible!==true||check.sandboxEnabled!==true||check.walletCredited!==false)throw Error('الشحن التجريبي معطّل.');
+        if(check!==true)throw Error('الشحن التجريبي معطّل.');
         const before=await balance(who,g);
         if(g!==generation||!active())return;
         const intent={state:'creating',baseline:before};
@@ -209,7 +239,7 @@
         if(g===generation&&active()){restore();status.textContent='افتح الرابط التجريبي ثم اضغط التحقق.';}
       });
     }catch{
-      if(g===generation&&active()){storageBlocked=true;status.textContent='تعذر تأكيد إنشاء الطلب. لا تعِد إنشاءه؛ راجع الإدارة.';}
+      if(g===generation&&active()){storageBlocked=true;status.textContent='تعذر تأكيد إنشاء الطلب. أعد فحص الحالة؛ إذا وُجد طلب سابق فلا تعِد إنشاءه.';}
     }finally{if(g===generation)setBusy(false);}
   };
   verify.onclick=async()=>{
@@ -237,7 +267,7 @@
   firebase.auth().onAuthStateChanged(async u=>{
     const g=++authGeneration;entry.hidden=true;reset();
     if(!u)return;
-    try{const r=await call('status',{},u.uid);if(g===authGeneration&&session()?.uid===u.uid&&r.driverEligible===true){entry.textContent=r.sandboxEnabled===true?'Ezone Pay — محفظة تجريبية':'Ezone Pay — محاكاة (الدفع معطّل)';entry.hidden=false;}}catch{}
+    try{const r=await call('status',{},u.uid);if(g===authGeneration&&session()?.uid===u.uid&&r.driverEligible===true){entry.textContent='Ezone Pay — محفظة تجريبية';entry.hidden=false;}}catch{}
   });
 })();
 

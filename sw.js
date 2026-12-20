@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v34-sandbox-wallet";
+const CACHE_NAME = "jayek-app-v35-sandbox-recheck";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
@@ -35,7 +35,7 @@ const FILES = [
   "./jayek-icon-512.png",
   "./wallet-withdrawal.js?v=1",
   "./payment-sandbox/wallet-methods-display.js?v=1",
-  "./payment-sandbox/wallet-ui.js?v=2",
+  "./payment-sandbox/wallet-ui.js?v=3",
   "./admin-dashboard/admin.css?v=4",
   "./admin-dashboard/overview.js?v=1",
   "./admin-dashboard/monitor.js?v=1",
