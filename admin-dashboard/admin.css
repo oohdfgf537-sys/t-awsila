@@ -1,15 +1,31 @@
 /* Administration only; rider, driver and supervisor screens are unchanged. */
-#app.admin-mode #adminPanel{background:#f6f5f8;color:#281e29;box-sizing:border-box;padding:20px clamp(12px,2.5vw,36px)!important;font-family:inherit}
-#adminPanel .admin-shell{max-width:1600px;margin:auto;display:grid;grid-template-columns:238px minmax(0,1fr);gap:24px;align-items:start;direction:rtl}
-#adminPanel .admin-side{position:sticky;top:0;background:#fff;border:1px solid #e9e3eb;border-radius:20px;padding:15px;max-height:calc(100dvh - 42px);overflow:auto;min-width:0}
-#adminPanel .admin-brand{display:flex;align-items:center;gap:10px;padding:5px 5px 18px;border-bottom:1px solid #eee8ee;margin-bottom:10px}
+#adminPanel{background:#f5f6fa;color:#252132;box-sizing:border-box;padding:24px clamp(14px,2.8vw,40px)!important;font-family:Arial,sans-serif;direction:rtl;line-height:1.5}
+#adminPanel .admin-shell{width:100%}
+#adminPanel .admin-mobile-nav{display:none}
+#adminPanel input:not([type=checkbox]):not([type=radio]),#adminPanel select,#adminPanel textarea{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;background:white;border:1px solid #d9dce5;border-radius:9px;padding:11px 13px;margin:7px 0 15px;font:inherit;color:#272333}
+#adminPanel textarea{resize:vertical;min-height:95px}
+#adminPanel input[type=checkbox],#adminPanel input[type=radio]{width:auto;margin:0 0 0 8px;accent-color:#a71c60;flex:none}
+#adminPanel [data-admin-task="supervisors"]>label:has(input){display:flex;align-items:center;gap:8px;margin:8px 0;padding:10px 12px;background:#f7f7fa;border-radius:8px}
+#adminPanel [data-admin-task]>button,#adminPanel [data-admin-task] form>button{min-height:40px;padding:10px 14px;border-radius:9px;background:#9b205c;color:white;font:inherit;font-size:14px;font-weight:600;margin:5px 0;white-space:normal;overflow-wrap:anywhere}
+#adminPanel [data-admin-task]>button.secondary,#adminPanel [data-admin-task] form>button.secondary{background:#f3e7ee;color:#8b2054}
+#adminPanel button:focus-visible,#adminPanel select:focus-visible,#adminPanel input:focus-visible{outline:3px solid #d88cb1;outline-offset:2px}
+#adminPanel [data-admin-task]{overflow-wrap:anywhere}
+#adminPanel [data-admin-task] img{max-width:100%;height:auto}
+#adminPanel [data-admin-task] h3{margin:0 0 17px;font-size:20px}
+#adminPanel [data-admin-task] form{max-width:850px}
+#adminPanel [data-admin-task="supervisors"]>input,#adminPanel [data-admin-task="supervisors"]>select,#adminPanel [data-admin-task="supervisors"]>label:has(input){max-width:680px}
+#adminPanel .admin-nav-btn:focus-visible{outline-color:#f5c0dc}
+#adminPanel #adminMonitorMap{height:clamp(300px,55vh,650px)!important}
+#adminPanel .admin-shell{max-width:1600px;margin:auto;display:grid;grid-template-columns:244px minmax(0,1fr);gap:24px;align-items:start;direction:rtl}
+#adminPanel .admin-side{position:sticky;top:0;background:#272235;border:1px solid #332c42;border-radius:18px;padding:14px;max-height:calc(100dvh - 48px);overflow:auto;min-width:0;color:#fff;scrollbar-width:thin}
+#adminPanel .admin-brand{display:flex;align-items:center;gap:10px;padding:5px 5px 18px;border-bottom:1px solid #494153;margin-bottom:10px}
 #adminPanel .admin-brand img{width:42px;height:42px;object-fit:contain;border-radius:12px}
-#adminPanel .admin-brand strong{font-size:18px;color:#851b50;display:block}
-#adminPanel .admin-brand small{font-size:11px;color:#746674}
-#adminPanel .admin-side h4{font-size:11px;color:#80747f;margin:15px 8px 6px;font-weight:700}
-#adminPanel .admin-nav-btn{appearance:none;width:100%;padding:10px 12px;border:0;border-radius:9px;background:transparent;text-align:right;color:#453945;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:40px}
-#adminPanel .admin-nav-btn[aria-current=page]{background:#fae6f0;color:#9d185b;box-shadow:inset -3px 0 #c72a73}
-#adminPanel .admin-nav-btn:hover{background:#f9edf4}
+#adminPanel .admin-brand strong{font-size:20px;color:#fff;display:block}
+#adminPanel .admin-brand small{font-size:12px;color:#c6bdcd}
+#adminPanel .admin-side h4{font-size:11px;color:#c2b6c8;margin:15px 8px 6px;font-weight:700}
+#adminPanel .admin-nav-btn{appearance:none;width:100%;padding:10px 12px;border:0;border-radius:9px;background:transparent;text-align:right;color:#f0eaf5;font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:38px}
+#adminPanel .admin-nav-btn[aria-current=page]{background:#96335e;color:#fff;box-shadow:inset -3px 0 #f7a7ce}
+#adminPanel .admin-nav-btn:hover{background:#3e354d}
 #adminPanel .admin-workspace{min-width:0}
 #adminPanel .admin-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
 #adminPanel .admin-top .panel-head{display:flex;gap:10px;align-items:center;flex:1;margin:0;min-width:130px}
@@ -27,7 +43,7 @@
 #adminPanel button.admin-stat{cursor:pointer;font:inherit;text-align:right}
 #adminPanel .admin-stat small{color:#776b78;font-size:12px}
 #adminPanel .admin-stat strong{color:#342336;font-size:clamp(19px,2.5vw,29px);font-weight:750;overflow-wrap:anywhere}
-#adminPanel .admin-stat.primary{background:#8f2157;color:#fff;border-color:#8f2157}
+#adminPanel .admin-stat.primary{background:#94235b;color:#fff;border-color:#94235b}
 #adminPanel .admin-stat.primary strong,#adminPanel .admin-stat.primary small{color:#fff}
 #adminPanel .admin-overview-columns{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin:12px 0}
 #adminPanel .admin-summary-card{background:white;border-radius:16px;border:1px solid #e8e2eb;padding:18px;min-width:0}
@@ -43,7 +59,7 @@
 #adminPanel .admin-summary-card p,#adminPanel #overviewScope{font-size:12px;color:#706471;line-height:1.6}
 #adminPanel .admin-summary-link{border:0;background:#fae6f0;color:#9d185b;padding:10px 12px;font:inherit;font-size:12px;font-weight:bold;border-radius:9px;cursor:pointer}
 #adminPanel .admin-section-title{font-size:17px;margin:24px 0 8px;color:#362435}
-#app.admin-mode #adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}
+#adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 20px}
 #adminPanel #adminTaskHome .admin-task{min-height:92px;justify-content:flex-start;border:1px solid #e8e2eb;border-radius:14px;padding:13px;background:#fff;box-shadow:none;gap:5px;font-size:14px}
 #adminPanel #adminTaskHome .admin-task:after{top:10px;left:9px}
 #adminPanel #adminTaskHome .admin-task .admin-task-icon{width:32px;height:32px;font-size:20px;border-radius:9px}
@@ -54,4 +70,18 @@
 #adminPanel [data-admin-task] .admin-task{min-height:105px}
 #adminPanel #adminMessage{margin:12px 0;color:#655568}
 @media(max-width:1000px){#adminPanel .admin-shell{grid-template-columns:190px minmax(0,1fr);gap:14px}#adminPanel .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#adminPanel .admin-overview-columns{grid-template-columns:1fr}}
-@media(max-width:680px){#adminPanel .admin-shell{display:block}#adminPanel .admin-side{position:static;display:flex;gap:5px;max-height:none;overflow-x:auto;padding:8px;margin-bottom:14px;border-radius:12px}#adminPanel .admin-side .admin-brand,#adminPanel .admin-side h4{display:none}#adminPanel .admin-nav-btn{width:auto;white-space:nowrap;flex:none;padding:9px 12px}#adminPanel .admin-top{margin-bottom:12px}#adminPanel .admin-top-actions button{padding:8px 10px}#app.admin-mode #adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#adminPanel .admin-summary-card{padding:13px}#adminPanel .admin-stat{padding:11px}#adminPanel [data-admin-task]{padding:12px}}
+@media(max-width:760px){
+#adminPanel{padding:12px!important}
+#adminPanel .admin-shell{display:block}
+#adminPanel .admin-side{display:none}
+#adminPanel .admin-mobile-nav{display:block;background:#272235;color:#fff;border-radius:12px;padding:10px 14px;margin-bottom:12px}
+#adminPanel .admin-mobile-nav select{margin:5px 0 0}
+#adminPanel .admin-top{margin-bottom:12px;gap:10px}
+#adminPanel .admin-top .panel-head{flex-basis:100%}
+#adminPanel .admin-top-actions button{padding:8px 10px}
+#adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#adminPanel .admin-summary-card{padding:13px}
+#adminPanel .admin-stat{padding:11px}
+#adminPanel [data-admin-task]{padding:12px}
+}
+@media(max-width:360px){#adminPanel .admin-metrics,#adminPanel #adminTaskHome .admin-task-grid{grid-template-columns:1fr}#adminPanel .admin-finance-pair{grid-template-columns:1fr}}
