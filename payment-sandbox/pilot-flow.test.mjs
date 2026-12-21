@@ -83,6 +83,17 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.equal((await run('/sandbox/proof-create',{confirmIndependentProof:true},{...disabled,SANDBOX_INDEPENDENT_PROOF_APPROVED:'true',EZONE_TEST_PHONE_APPROVED:'true'},{'X-Test-Secret':'wrong'})).http,401);
     assert.equal((await run('/sandbox/proof-create',{confirmIndependentProof:true},{...enabled,SANDBOX_INDEPENDENT_PROOF_APPROVED:'true'},{'X-Test-Secret':testSecret})).http,503);
     assert.equal(newLinks,0);assert.equal(docs.size,0);
+    const proofEnv={...disabled,SANDBOX_INDEPENDENT_PROOF_APPROVED:'true'};
+    const proofId='JAYEK-PROOF-'+'a'.repeat(32),proofKeys=[ref('sandboxProofOrders','proof-'+uid),ref('sandboxProofOrders',proofId),ref('sandboxProofReceipts','444')];
+    const mockFields=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==='number'?{integerValue:String(v)}:{stringValue:v}]));
+    for(const [i,data] of [{uid,orderId:proofId},{uid,status:'verified',amountMinor:3000,currency:'LYD',paymentMethodId:103,linkId:999,transactionId:444},{orderId:proofId,amountMinor:3000,currency:'LYD'}].entries())docs.set(proofKeys[i],{fields:mockFields(data),updateTime:'proof-'+i});
+    const beforeProofWallet=structuredClone(docs);
+    const proofStatus=await run('/sandbox/status',{},proofEnv);assert.equal(proofStatus.proofWalletAvailable,true);
+    const proofWallet=await run('/sandbox/proof-wallet',{},proofEnv);assert.equal(proofWallet.balanceMinor,3000);assert.equal(proofWallet.readOnly,true);assert.equal(proofWallet.walletCredited,false);
+    assert.equal((await run('/sandbox/proof-wallet',{},disabled)).http,409);
+    assert.deepEqual(docs,beforeProofWallet);assert.equal(creditCommits,0);
+    for(const key of proofKeys)docs.delete(key);
+
     assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,EZONE_TEST_PHONE_APPROVED:'false'})).error,'ACTIVATION_REQUIREMENTS_MISSING');
     // Only this in-memory test fixture enables the route. No deployed flags are touched.
     assert.equal((await run('/sandbox/balance')).balanceMinor,0);

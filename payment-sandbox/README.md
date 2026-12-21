@@ -462,3 +462,14 @@ driver wallet credit. Do not retry creation after an ambiguous failure.
 The existing expired order, pilot lock, and original approval flags are
 unchanged. The independent proof does not authorize production or normal
 sandbox activation.
+
+### Independent proof wallet display (v1.1.17-sandbox)
+
+With the existing independent proof flag enabled and SANDBOX_ENABLED=false,
+the selected approved driver can read /sandbox/proof-wallet using Firebase
+authentication. The displayed balance is derived from the already verified
+independent proof receipt, not from a new transfer, a client-side counter
+or the actual driver wallet. A matching receipt displays exactly 30 LYD,
+and any mismatch is rejected. No new payment or balance write occurs.
+The browser hides the local simulation when this verified proof view is
+available. It has no payment or withdrawal controls.

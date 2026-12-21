@@ -10,7 +10,7 @@ const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300],recover:[4,30]});
-const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/archive-expired-order','/sandbox/proof-create','/sandbox/proof-verify','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/archive-expired-order','/sandbox/proof-create','/sandbox/proof-verify','/sandbox/proof-wallet','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
 const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
 const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
@@ -511,6 +511,22 @@ export async function verifyProof(id,uid,s,api,phone){
   }
   return {success:true,status:'verified',proofOrderId:id,verifiedAmountMinor:3000,duplicate:false,walletCredited:false,independentProof:true};
 }
+// Read-only balance projection from the single immutable verified proof
+// receipt. It cannot write a balance, create a payment or credit twice.
+export async function proofWallet(uid,s){
+  if(!UID.test(uid))fail('INVALID_DRIVER');
+  const base={success:true,currency:'LYD',independentProof:true,readOnly:true,walletCredited:false,sandboxEnabled:false};
+  const lock=await s.get('sandboxProofOrders','proof-'+uid);
+  if(!lock)return {...base,balanceMinor:0,status:'not-started'};
+  if(lock.data.uid!==uid||!PROOF.test(lock.data.orderId||''))fail('PROOF_STATE_CONFLICT',409);
+  const found=await s.get('sandboxProofOrders',lock.data.orderId),o=found?.data;
+  if(!o||o.uid!==uid||o.amountMinor!==3000||o.currency!=='LYD'||o.paymentMethodId!==103)fail('PROOF_STATE_CONFLICT',409);
+  if(['creating','pending'].includes(o.status))return {...base,balanceMinor:0,status:'pending'};
+  if(o.status!=='verified'||!positiveId(o.transactionId)||!positiveId(o.linkId))fail('PROOF_STATE_CONFLICT',409);
+  const receipt=await s.get('sandboxProofReceipts',String(o.transactionId));
+  if(!receipt||receipt.data.orderId!==lock.data.orderId||receipt.data.amountMinor!==3000||receipt.data.currency!=='LYD')fail('PROOF_RECEIPT_MISMATCH',409);
+  return {...base,balanceMinor:3000,status:'verified',verifiedCount:1};
+}
 export async function settle(id,uid,eventTx,s,api,confirmed=false){
   if(!ORDER.test(id))fail('INVALID_ORDER');
   let found=await s.get('sandboxOrders',id);
@@ -700,7 +716,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.16-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.17-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -739,6 +755,15 @@ export default {async fetch(req,e){
         await createProof(e.PILOT_DRIVER_UID,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE):
         await verifyProof(input?.proofOrderId,e.PILOT_DRIVER_UID,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE));
     }
+    if(url.pathname==='/sandbox/proof-wallet'){
+      if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
+      config(e,true);
+      if(!edgeConfigured(e)||e.SANDBOX_INDEPENDENT_PROOF_APPROVED!=='true')fail('PROOF_APPROVAL_REQUIRED',409);
+      if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+      if(req.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
+      const uid=await driver(req,e,true),s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
+      return reply(await proofWallet(uid,s));
+    }
     if(url.pathname==='/sandbox/methods'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
       config(e,true);
@@ -756,7 +781,7 @@ export default {async fetch(req,e){
       if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
       if(req.method!=='POST')fail('METHOD_NOT_ALLOWED',405);
       await driver(req,e,true);
-      return reply({success:true,driverEligible:true,sandboxEnabled:e.SANDBOX_ENABLED==='true',walletCredited:false});
+      return reply({success:true,driverEligible:true,sandboxEnabled:e.SANDBOX_ENABLED==='true',walletCredited:false,...(e.SANDBOX_ENABLED==='false'&&e.SANDBOX_INDEPENDENT_PROOF_APPROVED==='true'&&edgeConfigured(e)?{proofWalletAvailable:true}:{})});
     }
     // Disabled webhook mode checks only signature. No network or wallet operations.
     if(req.method==='POST'&&url.pathname==='/webhook/ezone'&&e.SANDBOX_ENABLED==='false'){

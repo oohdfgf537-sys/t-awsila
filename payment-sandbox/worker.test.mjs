@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,archiveExpiredOrder,createProof,verifyProof,recoverOrder,expiryCheck} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,archiveExpiredOrder,createProof,verifyProof,proofWallet,recoverOrder,expiryCheck} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -479,5 +479,12 @@ test('independent proof uses separate lock and receipt, one mock provider POST, 
  assert.equal((await verifyProof(id,uid,s,api,'0900000000')).duplicate,true);
  assert.equal((await s.get('sandboxProofReceipts','444')).data.amountMinor,3000);
  assert.equal(await s.get('sandboxWallets',uid),null);assert.equal(await s.get('sandboxReceipts','444'),null);
+ const afterProof=structuredClone(s.docs);
+ const projected=await Promise.all([proofWallet(uid,s),proofWallet(uid,s)]);
+ assert.ok(projected.every(x=>x.balanceMinor===3000&&x.verifiedCount===1&&x.readOnly===true&&x.walletCredited===false));
+ assert.equal((await proofWallet(other,s)).balanceMinor,0);assert.deepEqual(s.docs,afterProof);
+ const receiptKey='sandboxProofReceipts/444',originalReceipt=s.docs.get(receiptKey);
+ s.docs.delete(receiptKey);await assert.rejects(proofWallet(uid,s),/PROOF_RECEIPT_MISMATCH/);s.docs.set(receiptKey,originalReceipt);
+
  for(const [k,v] of oldState)assert.deepEqual(s.docs.get(k),v);
 });
