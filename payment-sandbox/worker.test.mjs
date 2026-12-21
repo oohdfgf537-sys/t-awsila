@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,archiveExpiredOrder,recoverOrder,expiryCheck} from './worker.mjs';
+import worker,{createOrder,settle,verifiedEvent,storeFor,testMethod,subscriptionChecks,consumeRate,auditOrder,auditExpiredOrder,archiveExpiredOrder,createProof,verifyProof,recoverOrder,expiryCheck} from './worker.mjs';
 const uid='ferrari-phone-'+'a'.repeat(64);
 const other='ferrari-phone-'+'b'.repeat(64);
 function memory(){
@@ -449,4 +449,35 @@ test('archived pilot rollover requires approved old order, exactly 30 LYD and a 
  const credit=await Promise.all([settle(next,uid,null,s,api,true),settle(next,null,9876,s,api,true)]);
  assert.equal(credit.filter(x=>!x.duplicate).length,1);
  assert.equal((await s.get('sandboxWallets',uid)).data.balanceMinor,3000);
+});
+
+test('independent proof uses separate lock and receipt, one mock provider POST, no driver wallet or old order changes',async()=>{
+ const s=memory(),old='JAYEK-SBX-'+'7'.repeat(32);
+ await s.commit([s.write('sandboxOrders',old,{uid,status:'creating'},null),s.write('sandboxOrders','pilot-'+uid,{uid,orderId:old},null)]);
+ const oldState=structuredClone(s.docs);
+ const catalog=[103,144,141,140,104].map(id=>({id,name:id===103?'ون باي - تجريبي':'mock-'+id,isOnline:true}));
+ let link=null,paid=[],posts=0;
+ const api=async(path,body)=>{
+  if(path==='/LookUp/paymentMethods')return catalog;
+  if(path==='/payment-link/new'){posts++;assert.equal(body.Amount,30);assert.deepEqual(body.IncludedPaymentMethods,[103]);assert.match(body.OrderReference,/^JAYEK-PROOF-/);
+    link={id:999,orderReference:body.OrderReference,link:'https://dlink.ezonepay.ly/mock',amount:30,currency:'LYD',paymentMethods:catalog.map(r=>({...r,isIncluded:r.id===103})),maxUsageCount:'1',currentUsageCount:0,totalAmountPaid:0,isEnabled:true,expiresAt:body.ExpiresAt};return link;}
+  if(path==='/payment-link/999')return link;
+  if(path.includes('/999/transactions?'))return {items:paid,totalItems:paid.length,hasNext:false};
+  throw Error('unexpected route');
+ };
+ const pair=await Promise.allSettled([createProof(uid,s,api,'0900000000'),createProof(uid,s,api,'0900000000')]);
+ assert.equal(pair.filter(x=>x.status==='fulfilled').length,1);assert.equal(posts,1);
+ const proof=pair.find(x=>x.status==='fulfilled').value,id=proof.proofOrderId;
+ assert.equal(proof.providerConfirmationRecorded,false);assert.equal(proof.walletCredited,false);
+ assert.equal((await verifyProof(id,uid,s,api,'0900000000')).status,'pending');
+ await assert.rejects(settle(id,uid,null,s,api,true),/INVALID_ORDER/);
+ const t={id:444,amount:30,currency:'LYD',paymentMethodName:'ون باي - تجريبي',paymentType:'Online',paidAt:new Date().toISOString(),customerPhoneNumber:'0900000000'};
+ paid=[{...t,amount:31}];await assert.rejects(verifyProof(id,uid,s,api,'0900000000'),/TRANSACTION_MISMATCH/);
+ paid=[{...t,customerPhoneNumber:'0911111111'}];await assert.rejects(verifyProof(id,uid,s,api,'0900000000'),/TRANSACTION_MISMATCH/);
+ paid=[t];const results=await Promise.all([verifyProof(id,uid,s,api,'0900000000'),verifyProof(id,uid,s,api,'0900000000')]);
+ assert.equal(results.filter(x=>x.duplicate===false).length,1);
+ assert.equal((await verifyProof(id,uid,s,api,'0900000000')).duplicate,true);
+ assert.equal((await s.get('sandboxProofReceipts','444')).data.amountMinor,3000);
+ assert.equal(await s.get('sandboxWallets',uid),null);assert.equal(await s.get('sandboxReceipts','444'),null);
+ for(const [k,v] of oldState)assert.deepEqual(s.docs.get(k),v);
 });

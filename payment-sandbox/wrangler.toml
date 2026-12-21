@@ -4,6 +4,8 @@ compatibility_date = "2026-12-01"
 keep_vars = true
 [vars]
 SANDBOX_ENABLED = "false"
+# Separate, operator-approved one-time sandbox proof. Never enables wallet charging.
+SANDBOX_INDEPENDENT_PROOF_APPROVED = "false"
 # Only set true after Ezone confirms isIncluded represents the effective link allowlist.
 EZONE_INCLUDED_FLAGS_CONFIRMED = "false"
 SANDBOX_NEW_PILOT_APPROVED = "false"

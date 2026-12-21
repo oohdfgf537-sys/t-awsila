@@ -79,6 +79,9 @@ test('30 LYD pilot: disabled safety, approved gates, signed payment, atomic cred
     assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,SANDBOX_ROLLOVER_ORDER_ID:legacy,SANDBOX_RECOVERY_ORDER_ID:legacy,SANDBOX_EXPIRED_ORDER_CONFIRMED:legacy})).error,'ROLLOVER_APPROVAL_REQUIRED');
 
     for(const path of ['/sandbox/create','/sandbox/verify','/sandbox/balance'])assert.equal((await run(path,{amountMinor:3000},disabled)).http,503);
+    assert.equal((await run('/sandbox/proof-create',{confirmIndependentProof:true},disabled,{'X-Test-Secret':testSecret})).error,'PROOF_APPROVAL_REQUIRED');
+    assert.equal((await run('/sandbox/proof-create',{confirmIndependentProof:true},{...disabled,SANDBOX_INDEPENDENT_PROOF_APPROVED:'true',EZONE_TEST_PHONE_APPROVED:'true'},{'X-Test-Secret':'wrong'})).http,401);
+    assert.equal((await run('/sandbox/proof-create',{confirmIndependentProof:true},{...enabled,SANDBOX_INDEPENDENT_PROOF_APPROVED:'true'},{'X-Test-Secret':testSecret})).http,503);
     assert.equal(newLinks,0);assert.equal(docs.size,0);
     assert.equal((await run('/sandbox/create',{amountMinor:3000},{...enabled,EZONE_TEST_PHONE_APPROVED:'false'})).error,'ACTIVATION_REQUIREMENTS_MISSING');
     // Only this in-memory test fixture enables the route. No deployed flags are touched.

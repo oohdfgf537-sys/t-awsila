@@ -444,3 +444,21 @@ remain mandatory. An additional fresh successful-transaction audit precedes
 an atomic old-order/lock precondition and reservation of the new order.
 A repeat request or missing/mismatched lock fails before provider creation.
 Do not clear or delete locks by hand. No production integration is enabled.
+
+### Independent one-time proof (v1.1.16-sandbox)
+
+Operator-approved independent test uses the documented IncludedPaymentMethods
+request and verifies the observed returned method flags. It makes no claim
+that undocumented flags were confirmed by the provider, and never enables
+the normal wallet routes. Keep SANDBOX_ENABLED=false. Only after operator
+approval, set SANDBOX_INDEPENDENT_PROOF_APPROVED=true; test-phone approval
+and edge limiting remain required. POST /sandbox/proof-create with
+X-Test-Secret and {"confirmIndependentProof":true}. It reserves a separate
+one-time lock before provider creation. Inspect the checkout: only the
+named test method may be used; do not use live payment methods or real funds.
+POST /sandbox/proof-verify with X-Test-Secret and the returned proofOrderId.
+Successful verification records a separate proof receipt only, never a
+driver wallet credit. Do not retry creation after an ambiguous failure.
+The existing expired order, pilot lock, and original approval flags are
+unchanged. The independent proof does not authorize production or normal
+sandbox activation.

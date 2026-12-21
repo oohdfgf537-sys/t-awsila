@@ -3,13 +3,14 @@ const PROD = 'tawsila-53870';
 const EZONE = 'https://test.ezonepay.ly';
 const GOOGLE = 'https://firestore.googleapis.com/v1/';
 const UID = /^ferrari-phone-[a-f0-9]{64}$/;
+const PROOF = /^JAYEK-PROOF-[a-f0-9]{32}$/;
 const ORDER = /^JAYEK-SBX-[a-f0-9]{32}$/;
 const TEST_METHOD_NAME = 'ون باي - تجريبي';
 const TEST_PROJECT = 'jayek-payment-sandbox-2026';
 const WEBHOOK_URL = 'https://jayek-payment.oohdfgf537.workers.dev/webhook/ezone';
 const AMOUNTS = new Set([3000,5000,10000,20000]);
 const RATE_LIMITS = Object.freeze({create:[1,5],verify:[6,120],balance:[15,300],recover:[4,30]});
-const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/archive-expired-order','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
+const EDGE_ROUTES = new Set(['/sandbox/status','/sandbox/methods','/sandbox/preflight','/sandbox/audit-26982','/sandbox/audit-order','/sandbox/audit-expired-order','/sandbox/archive-expired-order','/sandbox/proof-create','/sandbox/proof-verify','/sandbox/recover','/sandbox/create','/sandbox/verify','/sandbox/balance','/webhook/ezone']);
 const edgeConfigured=e=>typeof e.PAYMENT_EDGE_LIMITER?.limit==='function';
 const phoneApproved=e=>e.EZONE_TEST_PHONE_APPROVED==='true';
 const enc = new TextEncoder();
@@ -111,7 +112,7 @@ export function storeFor(project,token,send=requestJSON){
   if(!/^jayek-payment-sandbox-[a-z0-9-]+$/.test(project)||project===PROD)fail('SANDBOX_CONFIG_INVALID',503);
   const root='projects/'+project+'/databases/(default)/documents';
   const path=(c,id)=>{
-    if(!['sandboxOrders','sandboxWallets','sandboxReceipts','sandboxRateLimits'].includes(c)||!/^[A-Za-z0-9-]+$/.test(id))fail('INVALID_STORAGE_PATH',500);
+    if(!['sandboxOrders','sandboxWallets','sandboxReceipts','sandboxRateLimits','sandboxProofOrders','sandboxProofReceipts'].includes(c)||!/^[A-Za-z0-9-]+$/.test(id))fail('INVALID_STORAGE_PATH',500);
     return root+'/'+c+'/'+id;
   };
   async function get(c,id){
@@ -454,6 +455,62 @@ export async function createOrder(uid,amountMinor,s,api,phone,singlePilot=false,
   if(!old||old.data.status!=='creating'||!await s.commit([s.write('sandboxOrders',id,{...order,status:'pending',providerLinkId:r.id,linkId:r.id,link:r.link},old)]))fail('ORDER_CONFLICT',409);
   return {orderId:id,link:r.link,amountMinor,currency:'LYD'};
 }
+// Independent operator-only sandbox proof. Its ID can never enter settle()
+// and its collections can never update the driver's actual sandbox wallet.
+// This is an observed restriction check, not a provider-confirmation claim.
+function proofMethodEvidence(detail,catalog){
+  return restrictedLink(detail,103,catalog,false)||includedRestriction(detail,103,catalog);
+}
+export async function createProof(uid,s,api,phone){
+  if(!UID.test(uid))fail('INVALID_DRIVER');
+  const catalog=await api('/LookUp/paymentMethods');
+  if(await testMethod(async()=>catalog)!==103)fail('TEST_METHOD_UNVERIFIED',503);
+  const lock='proof-'+uid,id='JAYEK-PROOF-'+crypto.randomUUID().replace(/-/g,'');
+  const now=Date.now(),o={uid,amountMinor:3000,currency:'LYD',paymentMethodId:103,status:'creating',createdAt:now,expiresAt:now+3600000};
+  if(!await s.commit([s.write('sandboxProofOrders',id,o,null),s.write('sandboxProofOrders',lock,{uid,orderId:id},null)]))fail('PROOF_ALREADY_RESERVED',409);
+  const link=await api('/payment-link/new',{Title:'JAYEK Independent Sandbox Proof',OrderReference:id,IsUniqueOrderReference:true,Amount:30,Currency:'LYD',MaxUsageCount:1,IncludedPaymentMethods:[103],Customer:{FirstName:'Jayek',LastName:'Sandbox',PhoneNumber:phone},ExpiresAt:new Date(o.expiresAt).toISOString()});
+  if(!orderMatches(link,id,o,link?.id))fail('INVALID_PROVIDER_LINK',502);
+  const first=await s.get('sandboxProofOrders',id);
+  if(!first||!await s.commit([s.write('sandboxProofOrders',id,{...o,providerLinkId:link.id},first)]))fail('PROOF_STATE_CONFLICT',409);
+  const detail=await api('/payment-link/'+link.id);
+  if(!orderMatches(detail,id,o,link.id)||detail.link!==link.link||!proofMethodEvidence(detail,catalog)||
+    !usageRestricted(detail)||detail.currentUsageCount!==0||money(detail.totalAmountPaid)!==0||detail.isEnabled!==true||
+    !['explicit-offset-match','utc-wall-clock-match'].includes(expiryCheck(detail.expiresAt,o.expiresAt)))fail('PROOF_LINK_UNVERIFIED',503);
+  const saved=await s.get('sandboxProofOrders',id);
+  if(!saved||!await s.commit([s.write('sandboxProofOrders',id,{...o,status:'pending',providerLinkId:link.id,linkId:link.id,link:link.link},saved)]))fail('PROOF_STATE_CONFLICT',409);
+  return {success:true,proofOrderId:id,linkId:link.id,link:link.link,amountMinor:3000,currency:'LYD',methodId:103,
+    independentProof:true,providerConfirmationRecorded:false,walletCredited:false,sandboxEnabled:false};
+}
+export async function verifyProof(id,uid,s,api,phone){
+  if(!PROOF.test(id||''))fail('INVALID_ORDER');
+  const found=await s.get('sandboxProofOrders',id),o=found?.data;
+  if(!o||o.uid!==uid||!positiveId(o.linkId)||o.amountMinor!==3000||o.currency!=='LYD'||o.paymentMethodId!==103)fail('ORDER_NOT_FOUND',404);
+  if(o.status==='verified')return {success:true,status:'verified',proofOrderId:id,verifiedAmountMinor:3000,duplicate:true,walletCredited:false,independentProof:true};
+  if(o.status!=='pending')fail('INVALID_ORDER_STATE',409);
+  const detail=await api('/payment-link/'+o.linkId),catalog=await api('/LookUp/paymentMethods');
+  if(!orderMatches(detail,id,o,o.linkId)||detail.link!==o.link||await testMethod(async()=>catalog)!==103||!proofMethodEvidence(detail,catalog))fail('PROOF_LINK_UNVERIFIED',503);
+  const p=await api('/payment-link/'+o.linkId+'/transactions?PageNumber=1&PageSize=10');
+  if(!Array.isArray(p?.items)||p.hasNext!==false||p.totalItems!==p.items.length||p.items.length>1)fail('UNEXPECTED_TRANSACTIONS',409);
+  if(!p.items.length)return {success:true,status:'pending',proofOrderId:id,walletCredited:false,independentProof:true};
+  const t=p.items[0],paid=Date.parse(t?.paidAt),expectedPhone=comparablePhone(phone);
+  if(!positiveId(t?.id)||money(t.amount)!==3000||t.currency!=='LYD'||t.paymentMethodName!==TEST_METHOD_NAME||
+    String(t.paymentType).toLowerCase()!=='online'||!Number.isFinite(paid)||paid<o.createdAt-60000||paid>o.expiresAt+60000||
+    !expectedPhone||comparablePhone(t.customerPhoneNumber)!==expectedPhone)fail('TRANSACTION_MISMATCH',409);
+  const txid=String(t.id);
+  const receipt=await s.get('sandboxProofReceipts',txid);
+  if(receipt){
+    const latest=await s.get('sandboxProofOrders',id);
+    if(receipt.data.orderId===id&&latest?.data?.status==='verified'&&latest.data.transactionId===t.id)return {success:true,status:'verified',proofOrderId:id,verifiedAmountMinor:3000,duplicate:true,walletCredited:false,independentProof:true};
+    fail('TRANSACTION_ALREADY_USED',409);
+  }
+  if(!await s.commit([s.write('sandboxProofReceipts',txid,{orderId:id,amountMinor:3000,currency:'LYD',createdAt:Date.now()},null),
+    s.write('sandboxProofOrders',id,{...o,status:'verified',transactionId:t.id,verifiedAt:Date.now()},found)])){
+    const latest=await s.get('sandboxProofOrders',id);
+    if(latest?.data?.status==='verified'&&latest.data.transactionId===t.id)return {success:true,status:'verified',proofOrderId:id,verifiedAmountMinor:3000,duplicate:true,walletCredited:false,independentProof:true};
+    fail('PROOF_STATE_CONFLICT',409);
+  }
+  return {success:true,status:'verified',proofOrderId:id,verifiedAmountMinor:3000,duplicate:false,walletCredited:false,independentProof:true};
+}
 export async function settle(id,uid,eventTx,s,api,confirmed=false){
   if(!ORDER.test(id))fail('INVALID_ORDER');
   let found=await s.get('sandboxOrders',id);
@@ -643,7 +700,7 @@ export default {async fetch(req,e){
   const url=new URL(req.url),origin=req.headers.get('Origin'),headers={'Cache-Control':'no-store','Vary':'Origin'};
   if(origin&&origin===e.APP_ORIGIN)Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'});
   const reply=(v,status=200)=>Response.json({...v,environment:'sandbox',livePaymentsEnabled:false},{status,headers});
-  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.15-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
+  if(req.method==='GET'&&url.pathname==='/')return reply({service:'JAYEK PAYMENT',version:'1.1.16-sandbox',sandboxEnabled:e.SANDBOX_ENABLED==='true'&&edgeConfigured(e)&&phoneApproved(e)});
   try{
     await edgeLimit(req,e,url.pathname);
     if(req.method==='POST'&&url.pathname==='/sandbox/preflight')return reply(await preflight(req,e));
@@ -671,6 +728,16 @@ export default {async fetch(req,e){
         e.SANDBOX_NEW_PILOT_APPROVED!=='false')fail('ARCHIVE_APPROVAL_REQUIRED',409);
       const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
       return reply(await archiveExpiredOrder(input.orderId,e.PILOT_DRIVER_UID,s,provider(e),input.linkId,e.SANDBOX_EXPIRED_ORDER_CONFIRMED));
+    }
+    if(req.method==='POST'&&['/sandbox/proof-create','/sandbox/proof-verify'].includes(url.pathname)){
+      await requireTestSecret(req,e);config(e,true);
+      if(!edgeConfigured(e)||!phoneApproved(e)||e.SANDBOX_INDEPENDENT_PROOF_APPROVED!=='true')fail('PROOF_APPROVAL_REQUIRED',409);
+      let input;try{input=JSON.parse(new TextDecoder().decode(await body(req)));}catch{fail('INVALID_JSON');}
+      if(url.pathname.endsWith('proof-create')&&input?.confirmIndependentProof!==true)fail('PROOF_APPROVAL_REQUIRED',409);
+      const s=storeFor(e.SANDBOX_FIREBASE_PROJECT,await oauth(e));
+      return reply(url.pathname.endsWith('proof-create')?
+        await createProof(e.PILOT_DRIVER_UID,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE):
+        await verifyProof(input?.proofOrderId,e.PILOT_DRIVER_UID,s,provider(e),e.EZONE_TEST_CUSTOMER_PHONE));
     }
     if(url.pathname==='/sandbox/methods'){
       if(origin&&origin!==e.APP_ORIGIN)fail('ORIGIN_DENIED',403);
