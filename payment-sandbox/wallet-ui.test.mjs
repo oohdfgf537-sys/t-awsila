@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const script=readFileSync(new URL('./wallet-ui.js',import.meta.url),'utf8');
-function setup({eligible=true,enabled=false,failCreate=false,badLink=false,shared=new Map(),locks=true}={}){
+function setup({eligible=true,enabled=false,failCreate=false,badLink=false,shared=new Map(),locks=true,proof=false}={}){
  const nodes=new Map(),requests=[],created=[];
  const node=()=>({hidden:false,disabled:false,textContent:'',style:{},children:[],events:{},append(n){this.children.push(n);},removeAttribute(k){delete this[k];},addEventListener(k,fn){this.events[k]=fn;},showModal(){this.open=true;},close(){this.open=false;this.events.close?.();},querySelector(k){if(!nodes.has(k))nodes.set(k,node());return nodes.get(k);}});
  const root=node(),dialog=node(),entry=node(),user={uid:'pilot',getIdToken:async()=> 'fake-token'};
@@ -17,7 +17,8 @@ function setup({eligible=true,enabled=false,failCreate=false,badLink=false,share
   const body=JSON.parse(opt.body),route=url.split('/').pop();
   const reply=o=>Response.json({success:true,environment:'sandbox',livePaymentsEnabled:false,...o});
   if(route==='methods')return reply({displayOnly:true,sandboxEnabled:false,walletCredited:false,methods:[{id:103,name:'ون باي - تجريبي',logoUrl:'https://cdn.ezone.ly/assets/icons/payment/onepay.webp',displayOnly:true},{id:9,name:'طريقة أخرى',logoUrl:'https://evil.test/x.png',displayOnly:true}]});
-  if(route==='status')return reply({driverEligible:eligible,sandboxEnabled:enabled,walletCredited:false});
+  if(route==='status')return reply({driverEligible:eligible,sandboxEnabled:enabled,walletCredited:false,...(proof?{proofWalletAvailable:true}:{})});
+  if(route==='proof-wallet'){assert.equal(proof,true);return reply({balanceMinor:3000,currency:'LYD',readOnly:true,independentProof:true,walletCredited:false,sandboxEnabled:false,status:'verified',verifiedCount:1});}
   assert.equal(enabled,true);
   if(route==='balance')return reply({balanceMinor:credited?3000:0,currency:'LYD'});
   if(route==='create'){assert.equal(body.amountMinor,3000);creations++;if(failCreate)throw Error('lost response');return reply({orderId:id,amountMinor:3000,currency:'LYD',link:badLink?'https://evil.test/pay':'https://dlink.ezonepay.ly/mock'});}
@@ -100,4 +101,15 @@ test('other tab restores existing intent without requesting another payment',asy
  await a.authChanged(a.user);await b.authChanged(b.user);await a.entry.onclick();await b.entry.onclick();
  await a.q('[data-create]').onclick();await b.q('[data-create]').onclick();
  assert.equal(a.creations(),1);assert.equal(b.creations(),0);assert.equal(b.q('[data-verify]').disabled,false);
+});
+
+test('verified independent proof displays exactly 30 LYD, not a local simulation or normal wallet',async()=>{
+ const t=setup({proof:true});await t.authChanged(t.user);await t.entry.onclick();
+ assert.equal(t.q('[data-proof]').hidden,false);assert.equal(t.q('[data-proof-balance]').textContent,'30.00 د.ل');
+ assert.equal(t.q('[data-sim]').hidden,true);assert.equal(t.q('[data-real]').hidden,true);assert.equal(t.q('[data-create]').disabled,true);
+ t.dialog.close();assert.equal(t.q('[data-proof]').hidden,true);assert.equal(t.q('[data-proof-balance]').textContent,'');
+ await t.entry.onclick();assert.equal(t.q('[data-proof-balance]').textContent,'30.00 د.ل');
+ assert.equal(t.creations(),0);assert.equal(t.storageCalls(),0);
+ assert.ok(t.requests.every(u=>u.endsWith('/sandbox/status')||u.endsWith('/sandbox/proof-wallet')));
+ await t.authChanged(null);assert.equal(t.q('[data-proof]').hidden,true);
 });

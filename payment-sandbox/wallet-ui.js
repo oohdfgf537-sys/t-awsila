@@ -18,6 +18,12 @@
       <p><a data-link target="_blank" rel="noopener noreferrer" hidden>فتح رابط الدفع التجريبي</a></p>
       <button class="btn" type="button" data-verify hidden disabled>التحقق من الدفع</button>
     </section>
+    <section data-proof hidden style="background:#fce8ef;color:#7b184c;border-radius:14px;padding:14px;margin:12px 0">
+      <strong>المحفظة التجريبية المتصلة بـ Ezone Pay</strong>
+      <p data-proof-balance aria-live="polite" style="font-size:1.8em;font-weight:bold;margin:8px 0"></p>
+      <p data-proof-status role="status"></p>
+      <small>رصيد اختبار مستقل للقراءة فقط، غير قابل للسحب ولا يغيّر الرصيد الحقيقي.</small>
+    </section>
     <section data-sim hidden style="border:1px solid #e5d9e1;border-radius:16px;padding:16px;margin:12px 0">
       <strong>محاكاة محلية — بدون دفع</strong>
       <p style="font-size:.9em">هذه أرقام وهمية داخل هذه النافذة فقط. لا تُرسل معاملات إلى Ezone Pay ولا تُحفظ في Firebase.</p>
@@ -134,8 +140,18 @@
     link.hidden=!enabled||v||!order||record?.state!=='pending';
   }
   let baseline=null;
+  function clearProof(){q('[data-proof]').hidden=true;q('[data-proof-balance]').textContent='';q('[data-proof-status]').textContent='';}
+  async function loadProof(g,who){
+    const r=await call('proof-wallet',{},who);
+    if(g!==generation||!active())return;
+    if(r.independentProof!==true||r.readOnly!==true||r.walletCredited!==false||r.sandboxEnabled!==false||r.currency!=='LYD'||
+      !(r.status==='verified'&&r.balanceMinor===3000&&r.verifiedCount===1||['pending','not-started'].includes(r.status)&&r.balanceMinor===0))throw Error('تعذر التحقق من رصيد الاختبار.');
+    q('[data-proof-balance]').textContent=formatMinor(r.balanceMinor);
+    q('[data-proof-status]').textContent=r.status==='verified'?'تم التحقق من الدفعة مرة واحدة عبر Ezone Pay.':'لا توجد دفعة تجريبية مؤكدة بعد.';
+    q('[data-proof]').hidden=false;
+  }
   function reset(){
-    generation++;uid=null;order=null;record=null;baseline=null;storageBlocked=false;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';audit.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();
+    generation++;clearProof();uid=null;order=null;record=null;baseline=null;storageBlocked=false;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();link.hidden=true;link.removeAttribute('href');verify.hidden=true;bal.textContent='';audit.textContent='';status.textContent='';setBusy(false);if(dialog.open)dialog.close();
   }
   async function call(path,data={},expected=session()?.uid){
     const current=session();if(!current||current.uid!==expected)throw Error('تغير الحساب');
@@ -170,7 +186,10 @@
       enabled=r.driverEligible===true&&r.sandboxEnabled===true&&r.walletCredited===false;
       if(!enabled){
         status.textContent='الشحن التجريبي معطّل حالياً حتى اكتمال التحقق.';
-        if(r.driverEligible===true&&r.sandboxEnabled===false&&r.walletCredited===false){simAllowed=true;sim.hidden=false;renderSimulation();await loadCatalog(g,who);}
+        if(r.driverEligible===true&&r.sandboxEnabled===false&&r.walletCredited===false){
+          if(r.proofWalletAvailable===true)await loadProof(g,who);
+          else{simAllowed=true;sim.hidden=false;renderSimulation();await loadCatalog(g,who);}
+        }
         return;
       }
       real.hidden=false;restore();
@@ -184,7 +203,7 @@
   };
   close.onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-  dialog.addEventListener('close',()=>{generation++;enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();setBusy(false);});
+  dialog.addEventListener('close',()=>{generation++;clearProof();enabled=false;simAllowed=false;sim.hidden=true;real.hidden=true;clearCatalog();clearSimulation();setBusy(false);});
   create.onclick=async()=>{
     if(!active()||!enabled||busy||record||storageBlocked||!Number.isSafeInteger(baseline)||!globalThis.navigator?.locks)return;
     if(!globalThis.confirm('إنشاء عملية تجريبية واحدة بقيمة 30 ديناراً؟'))return;
@@ -237,7 +256,7 @@
   firebase.auth().onAuthStateChanged(async u=>{
     const g=++authGeneration;entry.hidden=true;reset();
     if(!u)return;
-    try{const r=await call('status',{},u.uid);if(g===authGeneration&&session()?.uid===u.uid&&r.driverEligible===true){entry.textContent=r.sandboxEnabled===true?'Ezone Pay — محفظة تجريبية':'Ezone Pay — محاكاة (الدفع معطّل)';entry.hidden=false;}}catch{}
+    try{const r=await call('status',{},u.uid);if(g===authGeneration&&session()?.uid===u.uid&&r.driverEligible===true){entry.textContent=r.sandboxEnabled===true||r.proofWalletAvailable===true?'Ezone Pay — محفظة تجريبية':'Ezone Pay — محاكاة (الدفع معطّل)';entry.hidden=false;}}catch{}
   });
 })();
 
