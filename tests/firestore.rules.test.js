@@ -732,4 +732,37 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     if((await getDoc(doc(driver,"users/"+driverId))).data().walletBalanceMinor!==1800)throw Error("commission lost");
   });
 
+
+  it("coupon campaigns are admin-only, disabled on creation, and require server rollout for activation",async()=>{
+    await seed({["admins/"+adminId]:{role:"admin"},["admins/"+staffId]:{role:"supervisor",permissions:["wallet"]}});
+    const admin=driverDb(adminId),customer=driverDb(customerId),staff=driverDb(staffId);
+    const ref=db=>doc(db,"rideCoupons/JAYEK20");
+    const data={type:"percent",value:20,maxDiscountLYD:5,minFareLYD:10,maxUses:100,usedCount:0,usedDiscountLYD:0,expiresAt:Timestamp.fromMillis(Date.now()+3600000),enabled:false,createdBy:adminId,updatedBy:adminId,createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+    await assertFails(setDoc(ref(customer),data));
+    await assertFails(setDoc(ref(staff),data));
+    await assertFails(setDoc(ref(admin),{...data,enabled:true}));
+    await assertSucceeds(setDoc(ref(admin),data));
+    await assertFails(getDoc(ref(customer)));await assertFails(getDoc(ref(staff)));
+    await assertFails(updateDoc(ref(admin),{usedCount:1}));
+    await assertFails(updateDoc(ref(admin),{enabled:true,updatedBy:adminId,updatedAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(admin,"couponConfig/rollout"),{enabled:true,version:1}));
+    await seed({"couponConfig/rollout":{enabled:true,version:1}});
+    await assertSucceeds(getDoc(doc(customer,"couponConfig/rollout")));
+    await assertSucceeds(updateDoc(ref(admin),{enabled:true,updatedBy:adminId,updatedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(ref(admin),{enabled:false,updatedBy:adminId,updatedAt:serverTimestamp()}));
+    await assertFails(deleteDoc(ref(admin)));
+  });
+
+  it("blocks direct-client coupon injection and false redemption or settlement records",async()=>{
+    await seed({["admins/"+adminId]:{role:"admin"},["users/"+customerId]:{role:"customer"}});
+    const customer=driverDb(customerId),admin=driverDb(adminId);
+    const ride={customerId,status:"pending",distance:10,price:20,carType:"standard"};
+    await assertSucceeds(setDoc(doc(customer,"rides/normal-coupon-test"),ride));
+    await assertFails(setDoc(doc(customer,"rides/fake-coupon"),{...ride,couponVersion:1,couponCode:"JAYEK20",discountLYD:5,customerPayLYD:15}));
+    await assertFails(updateDoc(doc(admin,"rides/normal-coupon-test"),{couponVersion:1,couponCode:"JAYEK20",discountLYD:5,customerPayLYD:15}));
+    for(const db of [admin,customer,driverDb()]){
+      await assertFails(setDoc(doc(db,"couponRedemptions/fake"),{customerId,discountLYD:5}));
+      await assertFails(setDoc(doc(db,"couponSettlements/fake"),{driverId,discountLYD:5}));
+    }
+  });
 });

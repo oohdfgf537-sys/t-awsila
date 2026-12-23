@@ -21,5 +21,6 @@ jobs:
           java-version: '21'
       - run: npm ci
       - run: node --test tests/turnstile.test.cjs
+      - run: node --test coupons/*.test.*
       - run: npm audit
       - run: npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-ferrari-wallet-tests "npm test"

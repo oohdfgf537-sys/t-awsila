@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-driver-app-v2-brand";
+const CACHE_NAME = "jayek-driver-app-v3-coupon-staged";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
@@ -33,7 +33,8 @@ const FILES = [
   "./manifest.webmanifest",
   "../jayek-icon-192.png",
   "../jayek-icon-512.png",
-  "../wallet-withdrawal.js?v=1"
+  "../wallet-withdrawal.js?v=1",
+  "../coupons/client.js?v=1"
 ];
 
 self.addEventListener("install", event => {
