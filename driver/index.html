@@ -1228,8 +1228,9 @@ async function showCompletionExperience(ride,rideId,role){
  if(rideId&&completionShownRideIds.has(rideId))return;
  if(rideId)completionShownRideIds.add(rideId);
  const modal=el('ferrariCompletion'),details=el('completionDetails');if(!modal||!details)return;
- const price=Number(ride.price||0),distance=Number(ride.distance||0);
+ const coupon=window.JayekCoupons?.rideDiscount(ride),price=Number(role==='passenger'&&coupon?coupon.customerPayLYD:ride.price||0),distance=Number(ride.distance||0);
  details.innerHTML='<div class="completion-route"><div>📍 <b>من:</b> '+escapeHtml(ride.pickupName||ride.pickup||'نقطة الانطلاق')+'</div><div>🏁 <b>إلى:</b> '+escapeHtml(ride.destinationName||ride.destination||'الوجهة')+'</div>'+(role==='driver'&&ride.customerName?'<div>👤 <b>الراكب:</b> '+escapeHtml(ride.customerName)+'</div>':'')+(role==='passenger'&&ride.driverName?'<div>🚘 <b>السائق:</b> '+escapeHtml(ride.driverName)+'</div>':'')+'</div><div class="completion-stats"><div class="completion-stat"><small>السعر النهائي</small><strong>'+price.toFixed(2)+' د.ل</strong></div><div class="completion-stat"><small>المسافة</small><strong>'+distance.toFixed(2)+' كم</strong></div></div><p class="completion-sub">'+(role==='driver'?'أحسنت! نتمنى لك رحلات آمنة ومميزة.':'نتمنى أن تكون رحلتك مريحة ومميزة.')+'</p>';
+ if(coupon){const note=document.createElement('p');note.className='completion-sub';note.textContent=role==='driver'?'يدفع الراكب '+coupon.customerPayLYD+' د.ل، وتتحمل جايك '+coupon.discountLYD+' د.ل.':'خصم جايك: '+coupon.discountLYD+' د.ل';details.append(note);}
  const ratingBox=el('completionRating');
  completionRatingTargetUid=role==='driver'?(ride.customerId||''):(ride.driverId||'');
  completionRatingTargetName=role==='driver'?(ride.customerName||'الراكب'):(ride.driverName||'السائق');
@@ -1630,6 +1631,7 @@ function renderDriverAcceptedMapCard(ride,rideId){
    ? '<div class="map-swipe"><small>بعد وصولك والالتقاء بالراكب اسحب لبدء الرحلة</small><input class="map-swipe-range" type="range" min="0" max="100" value="0" aria-label="اسحب لبدء الرحلة"><strong>اسحب لبدء الرحلة</strong></div>'
    : '<div class="map-swipe"><small>بعد الوصول إلى الوجهة اسحب الشريط حتى النهاية</small><input class="map-swipe-range" type="range" min="0" max="100" value="0" aria-label="اسحب لإنهاء الرحلة"><strong>اسحب لإنهاء الرحلة</strong></div>';
  box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;color:#777">سعر الرحلة المقبولة</div><div class="price">'+Number(ride.price||0).toFixed(2)+' د.ل</div></div><button class="cancel" type="button" onclick="cancelAcceptedRide(\''+rideId+'\')">إلغاء الرحلة</button></div><div style="font-size:12px;color:#666;margin-top:7px">'+escapeHtml(ride.pickupName||ride.pickup||'نقطة الانطلاق')+' ← '+escapeHtml(ride.destinationName||ride.destination||'الوجهة')+'</div>'+swipe;
+ const coupon=window.JayekCoupons?.rideDiscount(ride);if(coupon){const note=document.createElement('p');note.style.cssText='font-size:13px;color:#a91958;font-weight:bold;margin:8px 0';note.textContent='نقداً من الراكب: '+coupon.customerPayLYD+' د.ل — تتحمل جايك '+coupon.discountLYD+' د.ل.';box.append(note);}
  const control=box.querySelector('.map-swipe-range');
  control.addEventListener('change',async()=>{
   if(Number(control.value)<100)return;
@@ -1652,6 +1654,7 @@ function renderPassengerDriverCard(ride,rideId){
  const photo=ride.driverPhotoURL?'<img src="'+String(ride.driverPhotoURL).replace(/"/g,'&quot;')+'" alt="صورة السائق">':'<div class="placeholder">👤</div>';
  const call=phone?'<a href="tel:'+phone+'">اتصال بالسائق</a><a class="whatsapp" target="_blank" rel="noopener" href="https://wa.me/'+phone.replace(/^\+/,'')+'">واتساب</a>':'';
  box.innerHTML='<div class="driver-profile-row">'+photo+'<div><div style="font-weight:bold;font-size:17px">'+name+'</div><div style="font-size:12px;color:#777">'+escapeHtml(ride.vehicleType||'')+'</div><div style="font-size:12px;color:#777">'+(phone?'رقم التواصل: '+escapeHtml(ride.driverPhone):'لم يضف السائق رقم هاتف بعد')+'</div></div></div><div class="contact-actions">'+call+'<button class="cancel" type="button" onclick="cancelAcceptedRide(\''+rideId+'\')">إلغاء الرحلة</button></div>';
+ const coupon=window.JayekCoupons?.rideDiscount(ride);if(coupon){const note=document.createElement('p');note.style.cssText='font-size:13px;color:#a91958;font-weight:bold;margin:8px 0';note.textContent='المبلغ بعد خصم جايك: '+coupon.customerPayLYD+' د.ل (خصم '+coupon.discountLYD+' د.ل).';box.append(note);}
  box.classList.add('visible');
 }
 function hidePassengerDriverCard(){const box=el('passengerDriverCard');if(box){box.classList.remove('visible');box.innerHTML='';}}
@@ -1980,5 +1983,5 @@ if("serviceWorker" in navigator){
  });
 }
 </script>
-<script src="../wallet-withdrawal.js?v=1"></script></body>
+<script src="../wallet-withdrawal.js?v=1"></script><script src="../coupons/client.js?v=1"></script></body>
 </html>

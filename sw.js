@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-app-v34-sandbox-wallet";
+const CACHE_NAME = "jayek-app-v35-coupon-staged";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
@@ -39,7 +39,9 @@ const FILES = [
   "./admin-dashboard/admin.css?v=4",
   "./admin-dashboard/overview.js?v=1",
   "./admin-dashboard/monitor.js?v=1",
-  "./admin-dashboard/reports.js?v=1"
+  "./admin-dashboard/reports.js?v=1",
+  "./coupons/client.js?v=1",
+  "./coupons/admin.js?v=1"
 ];
 
 self.addEventListener("install", event => {
