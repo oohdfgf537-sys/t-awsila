@@ -415,25 +415,9 @@ service cloud.firestore {
     }
 
     match /rides/{rideId} {
-      function validFare() {
-        let d = request.resource.data;
-        let multiplier = d.carType == "comfort" ? 1.25 : (d.carType == "family" ? 1.5 : 1.0);
-        let expected = (5.0 + d.distance * 1.5) * multiplier;
-        return d.carType in ["standard","comfort","family"]
-          && d.price >= expected - 0.005001
-          && d.price <= expected + 0.005001;
-      }
-      allow create: if signedIn()
-        && request.resource.data.customerId == request.auth.uid
-        && request.resource.data.status == "pending"
-        && request.resource.data.get("driverId", null) in [null, ""]
-        && request.resource.data.get("driverArrived", false) == false
-        && request.resource.data.get("rideStarted", false) == false
-        && request.resource.data.distance is number
-        && request.resource.data.distance >= 0
-        && request.resource.data.price is number
-        && request.resource.data.price >= 0
-        && validFare();
+      // Only the trusted dispatch service (service-account IAM) may create a ride.
+      // Never accept a client-provided distance, fare, quote identifier or route.
+      allow create: if false;
 
       allow get, list: if isAdmin()
         || (signedIn() && (
@@ -445,7 +429,14 @@ service cloud.firestore {
           ))
         ));
 
-      allow update: if isAdmin()
+      // Admin browsers can cancel an unstarted trip, but cannot rewrite fares,
+      // arbitrarily complete a trip, or bypass the atomic commission transaction.
+      allow update: if (isAdmin()
+          && resource.data.status in ["pending","accepted"]
+          && resource.data.get("rideStarted", false) == false
+          && request.resource.data.status == "cancelled"
+          && request.resource.data.cancelledBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status","cancelledBy"]))
         || (
           driverMayAccept()
           && resource.data.status == "pending"
@@ -547,7 +538,8 @@ service cloud.firestore {
             || (approvedDriver() && resource.data.driverId == request.auth.uid))
         );
 
-      allow delete: if isAdmin();
+      // Preserve the ride and its financial audit trail.
+      allow delete: if false;
 
       match /messages/{messageId} {
         function isRideParticipant() {

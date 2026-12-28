@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
   self.registration.showNotification(title, options);
 });
 
-const CACHE_NAME = "jayek-driver-app-v2-brand";
+const CACHE_NAME = "jayek-driver-app-v3-server-fare";
 // Force installed clients to activate the latest JAYEK app shell.
 
 const FILES = [
