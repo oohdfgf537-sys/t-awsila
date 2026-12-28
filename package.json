@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Local Firestore rules tests for the FERRARI wallet and commission feature",
   "scripts": {
-    "test": "mocha --timeout 15000 tests/firestore.rules.test.js"
+    "test": "node --test tests/ride-quote.test.cjs && mocha --timeout 15000 tests/firestore.rules.test.js"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

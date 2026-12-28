@@ -294,14 +294,43 @@ describe("FERRARI Firestore wallet and commission rules", function () {
     }));
     if ((await getDoc(user)).data().walletBalanceMinor!==-2) throw new Error("Incorrect balance");
   });
-  it("validates all three vehicle tariffs and rejects manipulated fares", async () => {
-    const db=driverDb(customerId);
-    for (const [carType,price] of [["standard",8],["comfort",10],["family",12]]) {
-      const ride={customerId,status:"pending",distance:2,carType,price};
-      await assertSucceeds(setDoc(doc(db,"rides/fare-"+carType),ride));
-      await assertFails(setDoc(doc(db,"rides/cheap-"+carType),{...ride,price:0}));
+  it("denies all client-created rides including plausible tariffs, forged quote IDs and admin creation", async () => {
+    await seed({["admins/"+adminId]:{role:"admin"},["users/"+customerId]:{role:"customer"},["users/"+driverId]:{role:"driver",approved:true}});
+    for (const uid of [customerId,driverId,adminId]) {
+      const db=driverDb(uid);
+      for (const [carType,price] of [["standard",8],["comfort",10],["family",12]]) {
+        const ride={customerId:uid,status:"pending",distance:2,carType,price,quoteId:"fake-server-quote"};
+        await assertFails(setDoc(doc(db,"rides/fare-"+uid+"-"+carType),ride));
+        await assertFails(setDoc(doc(db,"rides/cheap-"+uid+"-"+carType),{...ride,price:0,distance:0}));
+      }
     }
-    await assertFails(setDoc(doc(db,"rides/unknown-car"),{customerId,status:"pending",distance:2,carType:"unknown",price:8}));
+    await assertFails(setDoc(doc(testEnv.unauthenticatedContext().firestore(),"rides/anonymous"),{customerId,status:"pending",distance:2,carType:"standard",price:8}));
+  });
+
+  it("allows service-side seeded rides to be read but prevents customers and admins rewriting fare or route", async () => {
+    await seed({["admins/"+adminId]:{role:"admin"},["users/"+customerId]:{role:"customer"},
+      "rides/server-created":{customerId,status:"pending",distance:2,price:8,carType:"standard",pickup:"32,13",destination:"33,14",quoteId:"trusted-quote"}});
+    const customer=driverDb(customerId),admin=driverDb(adminId);
+    await assertSucceeds(getDoc(doc(customer,"rides/server-created")));
+    await assertSucceeds(getDoc(doc(admin,"rides/server-created")));
+    for(const db of [customer,admin]){
+      const ref=doc(db,"rides/server-created");
+      for(const change of [{price:5},{distance:0},{quoteId:"replaced"},{carType:"family"},{pickup:"0,0"},{destination:"0,0"},{customerId:otherId},{status:"completed"}])
+        await assertFails(updateDoc(ref,change));
+      await assertFails(deleteDoc(ref));
+    }
+    await assertSucceeds(updateDoc(doc(admin,"rides/server-created"),{status:"cancelled",cancelledBy:adminId}));
+  });
+
+  it("prevents admin browser from cancelling started rides, spoofing cancellation or deleting completed audit history", async () => {
+    await seed({["admins/"+adminId]:{role:"admin"},
+      "rides/started":{customerId,driverId,status:"accepted",rideStarted:true,price:20},
+      "rides/pending-admin":{customerId,status:"pending",price:20},
+      "rides/finished":{customerId,driverId,status:"completed",rideStarted:true,price:20}});
+    const db=driverDb(adminId);
+    await assertFails(updateDoc(doc(db,"rides/started"),{status:"cancelled",cancelledBy:adminId}));
+    await assertFails(updateDoc(doc(db,"rides/pending-admin"),{status:"cancelled",cancelledBy:customerId}));
+    await assertFails(deleteDoc(doc(db,"rides/finished")));
   });
 
   it("protects support ticket ownership and admin replies", async () => {

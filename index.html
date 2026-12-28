@@ -2300,19 +2300,21 @@ async function requestRide(){
  if(!requirePassengerName())return;
  el('app').classList.remove('ride-accepted');
  if(!start||!end){alert('حدد نقطة الانطلاق والوجهة أولاً');return}
- if(estimatedDistance===null||estimatedPrice===null){await calculateEstimate();if(estimatedDistance===null)return}
- const button=el('requestButton');
+ // The server quote is authoritative; do not depend on the browser's estimate.
+ const button=el('requestButton');if(button.disabled)return;
  try{
   button.disabled=true;button.textContent='جارٍ إرسال طلبك...';message('status','جارٍ إرسال طلب الرحلة...');
   const pickup=[start.lat,start.lng],destination=[end.lat,end.lng],carType=selectedCar;
   const pickupName=window.pickupName||el('pickupSearch').value||'نقطة الانطلاق',destinationName=window.destinationName||el('destinationSearch').value||'الوجهة';
   const uid=user.uid;
-  const api=async(path,body)=>{if(user?.uid!==uid)throw Error('تغير الحساب');const token=await user.getIdToken();const response=await fetch('https://ferrari-dispatch.oohdfgf537.workers.dev/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذر الاتصال بالخادم');return data;};
+  const api=async(path,body)=>{if(user?.uid!==uid)throw Error('تغير الحساب');const token=await user.getIdToken();if(user?.uid!==uid)throw Error('تغير الحساب');const response=await fetch('https://ferrari-dispatch.oohdfgf537.workers.dev/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||'تعذر الاتصال بالخادم');return data;};
   const q=await api('quote',{pickup,destination,carType});
-  if(!q.quoteId||!Number.isSafeInteger(q.price)||q.price<5||!Number.isFinite(q.distance)||q.distance<0)throw Error('عرض سعر غير صالح');
+  if(typeof q.quoteId!=='string'||!q.quoteId.trim()||q.quoteId.length>256||!Number.isSafeInteger(q.price)||q.price<5||!Number.isFinite(q.distance)||q.distance<0)throw Error('عرض سعر غير صالح');
+  if(user?.uid!==uid)throw Error('تغير الحساب');
   if(!confirm('السعر النهائي المعتمد: '+q.price+' د.ل. هل تؤكد طلب الرحلة؟')){message('status','');return;}
   const result=await api('create-ride',{quoteId:q.quoteId,pickupName,destinationName});
-  if(!result.rideId)throw Error('تعذر تأكيد الرحلة');
+  if(user?.uid!==uid)throw Error('تغير الحساب');
+  if(typeof result.rideId!=='string'||!result.rideId.trim()||result.rideId.includes('/')||result.rideId.length>256)throw Error('تعذر تأكيد الرحلة');
   const rideRef=db.collection('rides').doc(result.rideId);
   passengerSearchingRideRef=rideRef;
   el('rideSearchStatus').textContent='🔎 جاري البحث عن سائق لقبول رحلتك...';
