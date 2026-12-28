@@ -1095,6 +1095,21 @@ function setAuthMode(mode){
  el('password').autocomplete=isRegister?'new-password':'current-password';message('message','');
 }
 let ferrariPhoneBusy=false,ferrariPhoneChallenge=null,ferrariPhoneWidget=null,ferrariPhoneNumber='',ferrariPhoneLoading=null;
+let ferrariResendUntil=0,ferrariResendTimer=null;
+function updateFerrariSendButton(){
+ if(ferrariResendTimer!==null){clearTimeout(ferrariResendTimer);ferrariResendTimer=null;}
+ const remaining=Math.max(0,Math.ceil((ferrariResendUntil-Date.now())/1000));
+ const button=el('ferrariSendCode');button.disabled=ferrariPhoneBusy||remaining>0;
+ const hours=Math.floor(remaining/3600),minutes=Math.floor(remaining%3600/60),seconds=remaining%60;
+ const parts=[...(hours?[hours]:[]),minutes,seconds].map(n=>String(n).padStart(2,'0'));
+ button.textContent=remaining>0?'إعادة الإرسال بعد '+parts.join(':'):'إرسال رمز التحقق';
+ if(remaining>0)ferrariResendTimer=setTimeout(updateFerrariSendButton,500);
+}
+function startFerrariResendWait(seconds){
+ const duration=Number.isSafeInteger(seconds)&&seconds>=1&&seconds<=86400?seconds:60;
+ ferrariResendUntil=Math.max(ferrariResendUntil,Date.now()+duration*1000);
+ updateFerrariSendButton();
+}
 function clearFerrariPhoneAttempt(){ferrariPhoneChallenge=null;ferrariPhoneNumber='';el('ferrariCode').value='';el('ferrariCodeBox').hidden=true;}
 function ferrariPhoneNeedsLogin(){
  if(auth?.currentUser){clearFerrariPhoneAttempt();closeLogin();return false;}
@@ -1135,9 +1150,9 @@ async function prepareFerrariPhoneCaptcha(){
   }catch(e){finish(Error('تعذر تشغيل التحقق الأمني. حاول مجدداً.'));}
  });
 }
-async function ferrariPhoneCall(path,body){const r=await fetch('https://ferrari-auth.oohdfgf537.workers.dev/public-phone/'+path,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok||d.success!==true)throw Error(typeof d.error==='string'?d.error:'RequestFailed');return d;}
+async function ferrariPhoneCall(path,body){const r=await fetch('https://ferrari-auth.oohdfgf537.workers.dev/public-phone/'+path,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok||d.success!==true){const err=Error(typeof d.error==='string'?d.error:'RequestFailed');if(r.status===429||err.message==='RateLimit'){err.code='RateLimit';err.retryAfterSeconds=d.retryAfterSeconds;}throw err;}return d;}
 async function sendFerrariPhoneCode(){
- if(ferrariPhoneBusy||!ferrariPhoneNeedsLogin())return;const p=normalizeFerrariPhone(el('ferrariPhone').value);if(!p){message('ferrariPhoneStatus','أدخل رقم هاتف ليبي صحيح.');return;}
+ if(ferrariPhoneBusy||!ferrariPhoneNeedsLogin()||Date.now()<ferrariResendUntil)return;const p=normalizeFerrariPhone(el('ferrariPhone').value);if(!p){message('ferrariPhoneStatus','أدخل رقم هاتف ليبي صحيح.');return;}
  ferrariPhoneBusy=true;el('ferrariSendCode').disabled=true;
  try{
   message('ferrariPhoneStatus','جارٍ التحقق الأمني...');
@@ -1154,16 +1169,16 @@ async function sendFerrariPhoneCode(){
   }
   if(!ferrariPhoneNeedsLogin())return;
   message('ferrariPhoneStatus','جارٍ إرسال رمز التحقق...');
-  const d=await ferrariPhoneCall('send',{phone:p,token});if(!/^[a-f0-9-]{36}$/i.test(d.challengeId))throw Error('InvalidChallenge');ferrariPhoneChallenge=d.challengeId;ferrariPhoneNumber=p;el('ferrariCodeBox').hidden=false;message('ferrariPhoneStatus','أدخل رمز الرسالة خلال خمس دقائق.');}
- catch(e){message('ferrariPhoneStatus','تعذر الإرسال: '+e.message);}
- finally{removeFerrariPhoneWidget();ferrariPhoneBusy=false;el('ferrariSendCode').disabled=false;}
+  const d=await ferrariPhoneCall('send',{phone:p,token});if(!/^[a-f0-9-]{36}$/i.test(d.challengeId))throw Error('InvalidChallenge');ferrariPhoneChallenge=d.challengeId;ferrariPhoneNumber=p;el('ferrariCodeBox').hidden=false;message('ferrariPhoneStatus','أدخل رمز الرسالة خلال خمس دقائق.');startFerrariResendWait(60);}
+ catch(e){if(e.code==='RateLimit'){const known=Number.isSafeInteger(e.retryAfterSeconds)&&e.retryAfterSeconds>=1&&e.retryAfterSeconds<=86400;message('ferrariPhoneStatus',known?'بلغت حد الإرسال. حاول مجدداً بعد انتهاء الوقت الموضح على الزر.':'بلغت حد الإرسال. انتظر قبل المحاولة، وقد يستمر الحد أكثر من دقيقة.');startFerrariResendWait(e.retryAfterSeconds);}else message('ferrariPhoneStatus','تعذر الإرسال: '+e.message);}
+ finally{removeFerrariPhoneWidget();ferrariPhoneBusy=false;updateFerrariSendButton();}
 }
 async function verifyFerrariPhoneCode(){
  if(ferrariPhoneBusy||!ferrariPhoneNeedsLogin()||!ferrariPhoneChallenge)return;const pin=el('ferrariCode').value.trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));if(!/^\d{6}$/.test(pin)){message('ferrariPhoneStatus','أدخل ستة أرقام.');return;}
  ferrariPhoneBusy=true;el('ferrariVerifyCode').disabled=true;
  try{const d=await ferrariPhoneCall('verify',{phone:ferrariPhoneNumber,challengeId:ferrariPhoneChallenge,pin});if(d.phoneOwnershipVerified!==true||typeof d.customToken!=='string'||!/^ferrari-phone-[a-f0-9]{64}$/.test(d.uid))throw Error('VerificationFailed');if(!ferrariPhoneNeedsLogin())return;ferrariPhoneChallenge=null;await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);if(!ferrariPhoneNeedsLogin())return;const result=await auth.signInWithCustomToken(d.customToken);if(result.user.uid!==d.uid){await auth.signOut();throw Error('UnexpectedUid');}el('ferrariCode').value='';el('ferrariCodeBox').hidden=true;closeLogin();}
  catch(e){message('ferrariPhoneStatus','تعذر الدخول: '+(e.code||e.message));}
- finally{ferrariPhoneBusy=false;el('ferrariVerifyCode').disabled=false;}
+ finally{ferrariPhoneBusy=false;el('ferrariVerifyCode').disabled=false;updateFerrariSendButton();}
 }
 async function signInGoogleFerrari(){
  const button=el('googleAuthButton');if(button.disabled)return;button.disabled=true;
